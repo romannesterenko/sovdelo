@@ -6,6 +6,7 @@ class TaskPresentation {
   static const statuses={'todo':'К выполнению','doing':'В работе','done':'Готово'};
   static int pending(Map<String,Object?> task)=>(task['pending'] as int? ?? 0)+
       (task['pending_comments'] as int? ?? 0)+(task['pending_attachments'] as int? ?? 0);
+  static String? cover(Map<String,Object?> task){try{final remote=jsonDecode(task['remote_json'] as String) as Map;return (remote['cover'] as Map?)?['url'] as String?;}catch(_){return null;}}
   static int count(Map<String,Object?> task,String field) {
     if(task['remote_json']==null)return 0;
     return (jsonDecode(task['remote_json'] as String) as Map)[field] as int? ?? 0;

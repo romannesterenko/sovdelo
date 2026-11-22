@@ -1,3 +1,4 @@
+import 'package:sovdelo_probe/task_columns.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart' as crypto;
@@ -54,6 +55,7 @@ void main(){
     final transfers=TestTransfers()..loseReply=true;
     final api=WorkspaceApi(transport:(method,path,token,body)async{
       if(path.startsWith('projects?'))return {'data':[],'meta':{'last_page':1}};
+      if(path=='columns')return {'data':TaskColumns.defaults};
       if(path.startsWith('labels?'))return {'data':[],'meta':{'through_id':0,'after_id':0,'has_more':false}};
       if(path=='tasks/7/attachments')return {'data':transfers.receipt==null?[]:[transfers.receipt!['attachment']]};
       return {'data':[task(count:transfers.receipt==null?0:1)],'meta':{'through_id':7,'after_id':7,'has_more':false}};
@@ -80,6 +82,7 @@ void main(){
     final transfers=TestTransfers();
     final api=WorkspaceApi(transport:(method,path,token,body)async{
       if(path.startsWith('projects?'))return {'data':[],'meta':{'last_page':1}};
+      if(path=='columns')return {'data':TaskColumns.defaults};
       if(path.startsWith('labels?'))return {'data':[],'meta':{'through_id':0,'after_id':0,'has_more':false}};
       return {'data':[task()],'meta':{'through_id':7,'after_id':7,'has_more':false}};
     });

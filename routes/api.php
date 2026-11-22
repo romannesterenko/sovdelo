@@ -6,6 +6,21 @@ use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 Route::prefix('v1')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)->group(function(){
  Route::post('/auth/token',[AuthController::class,'login'])->middleware('throttle:api-login');
  Route::middleware(['auth:sanctum',ApiAccess::class,'throttle:workspace-api'])->group(function(){
+  $details=\App\Http\Controllers\Api\ClientDetailsController::class;
+  Route::get('/projects/{project}/details',[$details,'project'])->whereNumber('project');
+  Route::patch('/projects/{project}/details',[$details,'update'])->whereNumber('project');
+  Route::post('/projects/{project}/files',[$details,'upload'])->whereNumber('project')->name('api.project-files.upload');
+  Route::put('/projects/{project}/cover',[$details,'cover'])->whereNumber('project');
+  Route::get('/projects/{project}/files/{file}/preview',[$details,'preview'])->whereNumber('project')->whereNumber('file');
+  Route::get('/projects/{project}/files/{file}',[$details,'download'])->whereNumber('project')->whereNumber('file');
+  Route::delete('/projects/{project}/files/{file}',[$details,'deleteFile'])->whereNumber('project')->whereNumber('file');
+  Route::post('/projects/{project}/credentials',[$details,'addCredential'])->whereNumber('project');
+  Route::patch('/projects/{project}/credentials/{credential}',[$details,'updateCredential'])->whereNumber('project')->whereNumber('credential');
+  Route::delete('/projects/{project}/credentials/{credential}',[$details,'deleteCredential'])->whereNumber('project')->whereNumber('credential');
+  Route::post('/projects/{project}/credentials/{credential}/reveal',[$details,'reveal'])->whereNumber('project')->whereNumber('credential')->middleware('throttle:30,1');
+  Route::put('/tasks/{task}/cover',[$details,'taskCover'])->whereNumber('task');
+  Route::get('/tasks/{task}/files-details',[$details,'taskFiles'])->whereNumber('task');
+  Route::get('/tasks/{task}/attachments/{attachment}/preview',[$details,'taskPreview'])->whereNumber('task')->whereNumber('attachment');
   Route::get('/tasks/{task}/comments',[SyncController::class,'comments'])->whereNumber('task');
   Route::get('/labels',[SyncController::class,'labels']);
   Route::get('/tasks/{task}/attachments',[AttachmentsController::class,'index'])->whereNumber('task');

@@ -1,0 +1,10 @@
+{
+  "lib/task_board.dart": {
+    "source": "template/lib/task_board.dart",
+    "previous_sha256": "23612b9339f41d4385c6cfa0f17321b8d642f64c450e968744c21cb5a57f437c"
+  },
+  "test/task_board_test.dart": {
+    "source": "template/test/task_board_test.dart",
+    "previous_sha256": "be74709deb71d44ab89893c9d0c797568d0b5143a850d4b0984b35e078de0c94"
+  }
+}

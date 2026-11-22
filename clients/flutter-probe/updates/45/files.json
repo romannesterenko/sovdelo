@@ -1,0 +1,110 @@
+{
+  "lib/account_store.dart": {
+    "source": "template/lib/account_store.dart",
+    "previous_sha256": "81b96143c165139e04b617522926c0d05e0dfb46f471031f7b60e45011d841b5"
+  },
+  "lib/account_sync.dart": {
+    "source": "template/lib/account_sync.dart",
+    "previous_sha256": "ccee6a666b78ae05e810695d8aec0044ab83eb14cd49b4a3306b2f6dce7c9675"
+  },
+  "lib/attachment_files.dart": {
+    "source": "template/lib/attachment_files.dart",
+    "previous_sha256": "c3dfb9719a67013d3fcd2f8dedbc712f920d00336290d29210aa01869a63cf2b"
+  },
+  "lib/brand_mark.dart": {
+    "source": "template/lib/brand_mark.dart",
+    "previous_sha256": null
+  },
+  "lib/client_media.dart": {
+    "source": "template/lib/client_media.dart",
+    "previous_sha256": null
+  },
+  "lib/column_settings_page.dart": {
+    "source": "template/lib/column_settings_page.dart",
+    "previous_sha256": null
+  },
+  "lib/lifecycle_page.dart": {
+    "source": "template/lib/lifecycle_page.dart",
+    "previous_sha256": null
+  },
+  "lib/project_page.dart": {
+    "source": "template/lib/project_page.dart",
+    "previous_sha256": null
+  },
+  "lib/server_page.dart": {
+    "source": "template/lib/server_page.dart",
+    "previous_sha256": "18c264150f3ec0dec334124eb549dceaa4969038b1906f1e26b4da36dbd39c1b"
+  },
+  "lib/task_board.dart": {
+    "source": "template/lib/task_board.dart",
+    "previous_sha256": null
+  },
+  "lib/task_columns.dart": {
+    "source": "template/lib/task_columns.dart",
+    "previous_sha256": null
+  },
+  "lib/task_cover_page.dart": {
+    "source": "template/lib/task_cover_page.dart",
+    "previous_sha256": null
+  },
+  "lib/task_detail_view.dart": {
+    "source": "template/lib/task_detail_view.dart",
+    "previous_sha256": "1b7a2f30bc04129bd48a5998a246c4bd42fb41c6964c97837765df1d33618a6a"
+  },
+  "lib/task_editor.dart": {
+    "source": "template/lib/task_editor.dart",
+    "previous_sha256": "799f62c63944e4a1be9bc3a765c1620f9d4eba827bc8422ff3d2fb07a074b4f2"
+  },
+  "lib/task_presentation.dart": {
+    "source": "template/lib/task_presentation.dart",
+    "previous_sha256": "b7d904c0217c8f8aae6c0274d8c7f6d6e2dc9c8604bd44554723ac576949dd2a"
+  },
+  "lib/task_tile.dart": {
+    "source": "template/lib/task_tile.dart",
+    "previous_sha256": "794d45398e7e683d5c1b430c62af38e70a73f0a7b288c6425de4822ad429bc8f"
+  },
+  "lib/workspace_api.dart": {
+    "source": "template/lib/workspace_api.dart",
+    "previous_sha256": "cdbe26aaf6cba318a9793cb41a86337efd3db2801ec86553628929824fa7b811"
+  },
+  "lib/workspace_worker.dart": {
+    "source": "template/lib/workspace_worker.dart",
+    "previous_sha256": "b04327a23b379a33b409e58df773751faf6fa086cd5af9078749146a477e3a9e"
+  },
+  "test/account_sync_test.dart": {
+    "source": "template/test/account_sync_test.dart",
+    "previous_sha256": "de91192f60838ece2771adbcaa5ba996254bda0ca88f292aba05ae1eea71f27e"
+  },
+  "test/android_port_test.dart": {
+    "source": "template/test/android_port_test.dart",
+    "previous_sha256": null
+  },
+  "test/attachments_test.dart": {
+    "source": "template/test/attachments_test.dart",
+    "previous_sha256": "4145a47b85717f865238aaa600bacb735f63a1c79feafa125109d5075a567c9a"
+  },
+  "test/comments_test.dart": {
+    "source": "template/test/comments_test.dart",
+    "previous_sha256": "64f5b0ebebca9ea6e7ef0994543324b29adf3cd416ce0c0d0c789e6a6a9f750a"
+  },
+  "test/labels_test.dart": {
+    "source": "template/test/labels_test.dart",
+    "previous_sha256": "80bd232328381b5840a667ef4570e855e2e0032d62f89e539a9ffded0f189cf7"
+  },
+  "test/task_board_test.dart": {
+    "source": "template/test/task_board_test.dart",
+    "previous_sha256": null
+  },
+  "test/workspace_worker_test.dart": {
+    "source": "template/test/workspace_worker_test.dart",
+    "previous_sha256": "48f4897c0c4845cd7ff4176275baac6effc7be76c7187fac460ac8ff88a2b947"
+  },
+  "android/app/src/main/AndroidManifest.xml": {
+    "source": "native/android/AndroidManifest.xml",
+    "previous_sha256": "5f2ff8e516d8dc6057e7b4b6ddce6dba4aab3b724112a9559f778fe209cde12c"
+  },
+  "android/app/src/main/res/drawable/sovdelo_icon.xml": {
+    "source": "native/android/sovdelo_icon.xml",
+    "previous_sha256": null
+  }
+}

@@ -1,29 +1,31 @@
 import 'package:flutter/material.dart';
 import 'task_labels.dart';
+import 'client_media.dart';
 import 'task_presentation.dart';
 
 class TaskTile extends StatelessWidget {
   final Map<String,Object?> task;
   final List<Map<String,Object?>> labels;
-  final String? projectName;
-  final VoidCallback? onOpen,onToggle;
-  const TaskTile({super.key,required this.task,required this.labels,this.projectName,this.onOpen,this.onToggle});
+  final String? projectName,columnName,token;
+  final VoidCallback? onOpen,onToggle,onMove;
+  const TaskTile({super.key,required this.task,required this.labels,this.projectName,this.onOpen,this.onToggle,this.onMove,this.columnName,this.token});
   @override
   Widget build(BuildContext context) {
     final done=task['status']=='done', pending=TaskPresentation.pending(task), keys=TaskLabels.read(task['labels_json']);
-    final status=TaskPresentation.statuses[task['status']]??'';
+    final status=columnName??TaskPresentation.statuses[task['status']]??'';
     Widget info(IconData icon,String text,{Color? color})=>Row(mainAxisSize:MainAxisSize.min,children:[
       Icon(icon,size:14,color:color??Theme.of(context).colorScheme.onSurfaceVariant),const SizedBox(width:4),
-      Text(text,style:Theme.of(context).textTheme.labelSmall?.copyWith(color:color)),
+      Flexible(child:Text(text,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall?.copyWith(color:color))),
     ]);
     return Card(margin:const EdgeInsets.only(bottom:8),clipBehavior:Clip.antiAlias,child:InkWell(onTap:onOpen,
-      child:Padding(padding:const EdgeInsets.fromLTRB(8,10,14,10),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        IconButton(tooltip:done?'Вернуть в работу':'Отметить выполненной',onPressed:onToggle,
+      child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[if(token!=null&&TaskPresentation.cover(task)!=null)PrivateImage(token:token!,path:TaskPresentation.cover(task)!,height:140),Padding(padding:const EdgeInsets.fromLTRB(12,10,14,10),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        if(onToggle!=null)IconButton(tooltip:done?'Вернуть в работу':'Отметить выполненной',onPressed:onToggle,
           icon:Icon(done?Icons.check_circle:Icons.radio_button_unchecked,color:done?const Color(0xff56c89b):null)),
         const SizedBox(width:4),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Expanded(child:Text(task['title'] as String,maxLines:2,overflow:TextOverflow.ellipsis,
               style:Theme.of(context).textTheme.titleSmall?.copyWith(decoration:done?TextDecoration.lineThrough:null))),
+            if(onMove!=null)IconButton(tooltip:'Переместить в столбец',onPressed:onMove,icon:const Icon(Icons.swap_horiz,size:20)),
             if(task['priority']=='high')const Padding(padding:EdgeInsets.only(left:8),child:Icon(Icons.flag,size:17,color:Color(0xffe3a057))),
             if(task['blocked']==1)const Padding(padding:EdgeInsets.only(left:8),child:Icon(Icons.warning_amber_rounded,size:18,color:Color(0xffe3a057)))
             else if(pending>0)const Padding(padding:EdgeInsets.only(left:8),child:Icon(Icons.cloud_upload_outlined,size:17)),
@@ -31,6 +33,7 @@ class TaskTile extends StatelessWidget {
           const SizedBox(height:6),
           Wrap(spacing:12,runSpacing:6,children:[
             info(Icons.circle_outlined,status),
+            if((task['description'] as String? ?? '').trim().isNotEmpty)info(Icons.notes,'Описание'),
             if(projectName!=null)ConstrainedBox(constraints:const BoxConstraints(maxWidth:180),child:Text(projectName!,maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall)),
             if(task['due_date']!=null)info(Icons.event_outlined,TaskPresentation.due(task['due_date']),color:TaskPresentation.overdue(task,DateTime.now())?const Color(0xffeb8d8d):null),
             if(TaskPresentation.checklist(task)!='0/0')info(Icons.checklist,TaskPresentation.checklist(task)),
@@ -48,6 +51,6 @@ class TaskTile extends StatelessWidget {
           ])),
         ])),
       ])),
-    ));
+    ])));
   }
 }

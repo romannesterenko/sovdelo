@@ -19,6 +19,7 @@ class _TaskEditorState extends State<TaskEditor> {
   bool saving=false;String saveError='';
   late final title = TextEditingController(text: widget.task['title'] as String);
   late final description = TextEditingController(text: widget.task['description'] as String? ?? '');
+  late final planned=TextEditingController(text:widget.task['planned_date'] as String? ?? '');
   late final due = TextEditingController(text: widget.task['due_date'] as String? ?? '');
   late String priority = widget.task['priority'] as String? ?? 'normal';
   late int? project = widget.task['project_id'] as int?;
@@ -48,6 +49,7 @@ class _TaskEditorState extends State<TaskEditor> {
       'title': title.text.trim(),
       'description': description.text.isEmpty ? null : description.text,
       'due_date': due.text.isEmpty ? null : due.text,
+      'planned_date':planned.text.isEmpty?null:planned.text,
       'priority': priority, 'project_id': project,
       'label_keys': TaskLabels.keys(selectedLabels.toList()),
       'checklist': Checklists.normalize([for (final item in checklist) {'text': item.text.text, 'done': item.done}]),
@@ -63,7 +65,7 @@ class _TaskEditorState extends State<TaskEditor> {
 
   @override
   void dispose() {
-    title.dispose(); description.dispose(); due.dispose();
+    title.dispose(); description.dispose(); due.dispose(); planned.dispose();
     for (final item in checklist) { item.text.dispose(); }
     for (final controller in removedControllers) { controller.dispose(); }
     super.dispose();
@@ -110,6 +112,7 @@ class _TaskEditorState extends State<TaskEditor> {
             items: const [DropdownMenuItem(value: 'normal', child: Text('Обычный')),
               DropdownMenuItem(value: 'high', child: Text('Высокий'))],
             onChanged: (value) { if (value != null) setState(() => priority = value); }),
+          TextFormField(controller:planned,validator:dateError,decoration:const InputDecoration(labelText:'Запланировано · ГГГГ-ММ-ДД')),
           TextFormField(controller: due, validator: dateError,
             decoration: InputDecoration(labelText: 'Срок · ГГГГ-ММ-ДД',
               suffixIcon: IconButton(onPressed: chooseDate, icon: const Icon(Icons.calendar_today_outlined)))),

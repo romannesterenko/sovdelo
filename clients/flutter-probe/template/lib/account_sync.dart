@@ -55,7 +55,8 @@ class AccountSync {
       after = next;
     }
     check();
-    await store.merge(tasks, projects: projects, labels: labels);
+    final columns=await api.columns(token);check();
+    await store.merge(tasks, projects: projects, labels: labels, columns:columns);
     await progress?.call();
   }
 

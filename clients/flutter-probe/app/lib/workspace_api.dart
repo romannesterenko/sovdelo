@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'task_columns.dart';
 
 typedef ApiTransport = Future<Map<String, dynamic>> Function(
     String method, String path, String? token, Map<String, dynamic>? body);
@@ -28,6 +29,7 @@ class WorkspaceApi {
         request.followRedirects = false;
         request.headers.set(HttpHeaders.acceptHeader, 'application/json');
         if (token != null) request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+        if(method=='POST'&&path=='projects'&&body?['request_key'] is String)request.headers.set('Idempotency-Key',body!['request_key'] as String);
         if (body != null) {
           request.headers.contentType = ContentType.json;
           request.write(jsonEncode(body));
@@ -79,6 +81,8 @@ class WorkspaceApi {
     }
   }
 
+  Future<dynamic> request(String token,String path,{String method='GET',Map<String,dynamic>? body}) async => (await _transport(method,path,token,body))['data'];
+
   Future<String> login(String email, String password) async {
     final response = await _transport('POST', 'auth/token', null, {
       'email': email.trim(), 'password': password,
@@ -109,6 +113,16 @@ class WorkspaceApi {
       throw const ApiFailure(0, 'Некорректный список API.');
     }
     return response;
+  }
+
+  Future<List<Map<String,Object?>>> columns(String token) async {
+    final response=await _transport('GET','columns',token,null);
+    try{return TaskColumns.validate(response['data']);}on FormatException{throw const ApiFailure(0,'Не удалось прочитать столбцы доски. Локальная копия сохранена.');}
+  }
+
+  Future<Map<String,dynamic>> pageState(String token,String resource,String state,int page) async {
+    if(!['projects','tasks'].contains(resource)||!['active','archived','trashed'].contains(state)||page<1)throw ArgumentError('Недопустимый список');
+    return _transport('GET','$resource?state=$state&per_page=50&page=$page',token,null);
   }
 
   Future<Map<String, dynamic>> scan(String token, int after, int? through) async {

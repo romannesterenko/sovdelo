@@ -1,3 +1,4 @@
+import 'package:sovdelo_probe/task_columns.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +24,7 @@ class WorkerServer {
         return {'data':{'id':1,'name':'Роман','email':'one@example.com','access':'write'}};
       }
       if(path.startsWith('projects?'))return {'data':[],'meta':{'last_page':1}};
+      if(path=='columns')return {'data':TaskColumns.defaults};
       if(path.startsWith('labels?'))return {'data':[],'meta':{'through_id':0,'after_id':0,'has_more':false}};
       if(method=='GET')return {'data':records.map((r)=>Map<String,dynamic>.from(r)).toList(),
         'meta':{'through_id':records.length,'after_id':records.length,'has_more':false}};

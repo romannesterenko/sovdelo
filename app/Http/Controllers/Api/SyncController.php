@@ -67,17 +67,19 @@ class SyncController
     {
         $d = $r->validate([
             'operation_uuid' => 'required|uuid',
-            'kind' => ['required', Rule::in(['create', 'status', 'edit', 'comment', 'label'])],
+            'kind' => ['required', Rule::in(['create', 'status', 'edit', 'comment', 'label', 'column'])],
             'title' => 'required_if:kind,create|prohibited_unless:kind,create|string|max:240',
-            'task_id' => 'required_if:kind,status,edit,comment|prohibited_unless:kind,status,edit,comment|integer|min:1',
-            'expected_version' => 'required_if:kind,status,edit|prohibited_unless:kind,status,edit|integer|min:1',
+            'task_id' => 'required_if:kind,status,edit,comment,column|prohibited_unless:kind,status,edit,comment,column|integer|min:1',
+            'expected_version' => 'required_if:kind,status,edit,column|prohibited_unless:kind,status,edit,column|integer|min:1',
             'label_name' => 'required_if:kind,label|prohibited_unless:kind,label|string|max:40',
             'label_color' => ['required_if:kind,label','prohibited_unless:kind,label',Rule::in(['green','blue','purple','orange','red','gray'])],
             'comment_body' => 'required_if:kind,comment|prohibited_unless:kind,comment|string|max:10000',
             'status' => ['required_if:kind,status', 'prohibited_unless:kind,status', Rule::in(['todo', 'doing', 'done'])],
-            'fields' => 'required_if:kind,edit|prohibited_unless:kind,edit|array:title,description,due_date,priority,project_id,checklist,label_ids|min:1',
+            'column' => 'required_if:kind,column|prohibited_unless:kind,column|string|max:40',
+            'fields' => 'required_if:kind,edit|prohibited_unless:kind,edit|array:title,description,due_date,planned_date,priority,project_id,checklist,label_ids|min:1',
             'fields.title' => 'sometimes|required|string|max:240',
             'fields.description' => 'sometimes|nullable|string|max:20000',
+            'fields.planned_date' => 'sometimes|nullable|date_format:Y-m-d',
             'fields.due_date' => 'sometimes|nullable|date_format:Y-m-d',
             'fields.priority' => ['sometimes', Rule::in(['normal', 'high'])],
             'fields.project_id' => 'sometimes|nullable|integer|min:1',
@@ -119,7 +121,7 @@ class SyncController
                 $task = Task::where('user_id', $uid)->findOrFail($d['task_id']);
                 abort_unless((int) $task->version === (int) $d['expected_version'], 409, 'Задача изменилась на другом устройстве.');
                 abort_unless(Task::whereKey($task->id)->activeBoard()->exists(), 422, 'Сначала восстановите задачу или проект на сайте.');
-                $fields=$d['kind'] === 'edit' ? $d['fields'] : ['status'=>$d['status']];
+                $fields=$d['kind']==='column'?['board_column'=>$d['column']]:($d['kind'] === 'edit' ? $d['fields'] : ['status'=>$d['status']]);
                 $labelIds=$fields['label_ids']??null;unset($fields['label_ids']);
                 if ($labelIds !== null) {
                     abort_unless(Label::where('user_id',$uid)->whereIn('id',$labelIds)->count()===count($labelIds),422,'Одна из меток недоступна.');

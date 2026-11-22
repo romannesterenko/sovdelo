@@ -16,7 +16,7 @@ class WorkspaceWorker extends ChangeNotifier {
   final AttachmentTransport? transport;
   final DateTime Function() clock;
   Map<String,dynamic> profile;
-  List<Map<String,Object?>> tasks=[],projects=[],labels=[];
+  List<Map<String,Object?>> tasks=[],projects=[],labels=[],columns=[];
   int pending=0;
   bool running=false,requiresLogin=false,foreground=true;
   String message='Работаем с сохранёнными данными.';
@@ -46,10 +46,10 @@ class WorkspaceWorker extends ChangeNotifier {
       try {
         while(_refreshAgain&&!_closing){
           _refreshAgain=false;
-          final newTasks=await store.tasks(),newProjects=await store.projects(),newLabels=await store.labels();
+          final newTasks=await store.tasks(),newProjects=await store.projects(),newLabels=await store.labels(),newColumns=await store.columns();
           final count=await store.pendingCount();
           if(_closing)break;
-          tasks=newTasks;projects=newProjects;labels=newLabels;pending=count;_notify();
+          tasks=newTasks;projects=newProjects;labels=newLabels;columns=newColumns;pending=count;_notify();
         }
         complete.complete();
       }catch(error,stack){complete.completeError(error,stack);}

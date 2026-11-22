@@ -1,3 +1,4 @@
+import 'package:sovdelo_probe/task_columns.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,6 +45,7 @@ void main() {
     var creates = 0;
     final api = WorkspaceApi(transport: (method, path, token, body) async {
       if (path.startsWith('projects?')) return {'data': [], 'meta': {'last_page': 1}};
+      if(path=='columns')return {'data':TaskColumns.defaults};
       if (path.startsWith('labels?')) return {'data': exists ? [label] : [], 'meta': {'through_id': exists ? 5 : 0, 'after_id': 5, 'has_more': false}};
       if (method == 'GET') return {'data': [task(version: assigned ? 2 : 1, labels: assigned ? [label] : [])],
         'meta': {'through_id': 7, 'after_id': 7, 'has_more': false}};

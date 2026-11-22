@@ -1,3 +1,4 @@
+import 'package:sovdelo_probe/task_columns.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +44,7 @@ void main() {
     Map<String, dynamic>? receipt;
     var creates = 0;
     final api = WorkspaceApi(transport: (method, path, token, body) async {
+      if(path=='columns')return {'data':TaskColumns.defaults};
       if (path.startsWith('labels?')) return {'data': [], 'meta': {'through_id': 0, 'after_id': 0, 'has_more': false}};
       if (path.startsWith('projects?')) return {'data': [], 'meta': {'last_page': 1}};
       if (path.startsWith('tasks/7/comments?')) return {'data': saved == null ? [] : [saved],
@@ -101,6 +103,7 @@ void main() {
     await store.mergeComments(taskUuid, [comment(operationUuid())]);
     var calls = 0;
     final api = WorkspaceApi(transport: (method, path, token, body) async {
+      if(path=='columns')return {'data':TaskColumns.defaults};
       if (path.startsWith('labels?')) return {'data': [], 'meta': {'through_id': 0, 'after_id': 0, 'has_more': false}};
       calls++;
       if (calls == 2) throw const ApiFailure(0, 'Offline');

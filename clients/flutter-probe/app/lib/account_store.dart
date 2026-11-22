@@ -3,6 +3,7 @@ import 'dart:math';
 import 'checklists.dart';
 import 'task_labels.dart';
 import 'task_draft.dart';
+import 'task_columns.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
 String operationUuid() {
@@ -17,7 +18,7 @@ class AccountStore {
   final Database db;
   AccountStore(this.db);
   static Future<AccountStore> open(DatabaseFactory factory, String path) async {
-    final db = await factory.openDatabase(path, options: OpenDatabaseOptions(version: 6, onCreate: (db, version) async {
+    final db = await factory.openDatabase(path, options: OpenDatabaseOptions(version: 8, onCreate: (db, version) async {
       await db.execute('CREATE TABLE account_tasks ('
           'local_id TEXT PRIMARY KEY, server_id INTEGER UNIQUE, server_version INTEGER, '
           'title TEXT NOT NULL, status TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, remote_json TEXT)');
@@ -31,18 +32,23 @@ class AccountStore {
       await _addComments(db);
       await _addLabels(db);
       await _addAttachments(db);
+      await _addBoard(db);
+      await _addClientDetails(db);
     }, onUpgrade: (db, old, version) async {
       if (old < 2) await _addDetails(db);
       if (old < 3) await _addChecklist(db);
       if (old < 4) await _addComments(db);
       if (old < 5) await _addLabels(db);
       if (old < 6) await _addAttachments(db);
+      if (old < 7) await _addBoard(db);
+      if (old < 8) await _addClientDetails(db);
     }));
     return AccountStore(db);
   }
 
   static Map<String, Object?> _details(Map<String, dynamic> task) => {
-    'description': task['description'], 'due_date': task['due_date'],
+    ...TaskColumns.remote(task),
+    'description': task['description'], 'due_date': task['due_date'],'planned_date':task['planned_date'],
     'priority': task['priority'] ?? 'normal', 'project_id': task['project_id'],
     'checklist_json': jsonEncode(Checklists.fromRemote(task['checklist'] ?? [])),
     'labels_json': jsonEncode(TaskLabels.fromRemote(task['labels'] ?? [])),
@@ -57,7 +63,7 @@ class AccountStore {
     await db.execute('CREATE TABLE account_projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
     for (final row in await db.query('account_tasks', where: 'remote_json IS NOT NULL')) {
       final remote = Map<String, dynamic>.from(jsonDecode(row['remote_json'] as String) as Map);
-      await db.update('account_tasks', _details(remote)..remove('checklist_json')..remove('labels_json'), where: 'local_id=?', whereArgs: [row['local_id']]);
+      await db.update('account_tasks', _details(remote)..remove('checklist_json')..remove('labels_json')..remove('board_column')..remove('board_order')..remove('planned_date'), where: 'local_id=?', whereArgs: [row['local_id']]);
     }
   }
 
@@ -93,6 +99,46 @@ class AccountStore {
           'name': label['name'], 'color': label['color'], 'state': 'sent'}, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
     }
+  }
+
+  static Future<void> _addClientDetails(DatabaseExecutor db) async {
+    await db.execute('ALTER TABLE account_tasks ADD COLUMN planned_date TEXT');
+    await db.execute('ALTER TABLE account_projects ADD COLUMN data_json TEXT');
+    for(final row in await db.query('account_tasks',where:'remote_json IS NOT NULL')){
+      final remote=jsonDecode(row['remote_json'] as String) as Map;
+      await db.update('account_tasks',{'planned_date':remote['planned_date']},where:'local_id=?',whereArgs:[row['local_id']]);
+    }
+  }
+  static Future<void> _addBoard(DatabaseExecutor db) async {
+    await db.execute("ALTER TABLE account_tasks ADD COLUMN board_column TEXT NOT NULL DEFAULT 'todo'");
+    await db.execute('ALTER TABLE account_tasks ADD COLUMN board_order INTEGER NOT NULL DEFAULT 0');
+    await db.execute('CREATE TABLE account_columns (key TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, sort_order INTEGER NOT NULL)');
+    await db.execute('CREATE TABLE account_view_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    for(final column in TaskColumns.defaults){await db.insert('account_columns',column);}
+    for(final row in await db.query('account_tasks')){
+      final statusOps=await db.query('account_queue',where:"local_id=? AND kind='status'",whereArgs:[row['local_id']],limit:1);
+      final key=statusOps.isNotEmpty?row['status']:TaskColumns.remoteKey(row['remote_json'])??row['status'];
+      var order=0;
+      try{final remote=jsonDecode(row['remote_json'] as String);if(remote is Map&&remote['sort_order'] is int)order=remote['sort_order'] as int;}catch(_){}
+      await db.update('account_tasks',{'board_column':key,'board_order':order},where:'local_id=?',whereArgs:[row['local_id']]);
+    }
+  }
+  Future<List<Map<String,Object?>>> columns()=>db.query('account_columns',orderBy:'sort_order,key');
+  Future<bool> boardView() async {final rows=await db.query('account_view_preferences',where:'key=?',whereArgs:['board']);return rows.isEmpty||rows.single['value']=='1';}
+  Future<void> saveBoardView(bool value) async {await db.insert('account_view_preferences',{'key':'board','value':value?'1':'0'},conflictAlgorithm:ConflictAlgorithm.replace);}
+  Future<void> moveColumn(String id,String column,{Map<String,Object?>? baseline}) async {
+    await db.transaction((tx) async {
+      final columns=await tx.query('account_columns',where:'key=?',whereArgs:[column]);
+      if(columns.isEmpty)throw ArgumentError('Столбец больше недоступен. Обнови доску.');
+      final row=(await tx.query('account_tasks',where:'local_id=?',whereArgs:[id])).single;
+      if(row['active']!=1)throw ArgumentError('Задача находится в архиве или недоступна.');
+      if((await tx.query('account_queue',where:'local_id=? AND blocked=1',whereArgs:[id],limit:1)).isNotEmpty)throw ArgumentError('Сначала разреши конфликт задачи.');
+      if(TaskColumns.key(row)==column)return;
+      if(baseline!=null&&(TaskColumns.key(row)!=TaskColumns.key(baseline)||row['status']!=baseline['status']))throw const DraftConflict('Столбец задачи уже изменился. Обнови доску и повтори перенос.');
+      final tail=(await tx.rawQuery('SELECT COALESCE(MAX(board_order),0)+1024 AS n FROM account_tasks WHERE board_column=?',[column])).single['n'] as int;
+      await tx.update('account_tasks',{'board_column':column,'status':columns.single['kind'],'board_order':tail},where:'local_id=?',whereArgs:[id]);
+      await tx.insert('account_queue',{'operation_uuid':operationUuid(),'local_id':id,'kind':'column','fields':jsonEncode({'column':column})});
+    });
   }
 
   Future<List<Map<String, Object?>>> labels() => db.query('account_labels', orderBy: 'name, local_id');
@@ -314,10 +360,10 @@ class AccountStore {
     }
   });
 
-  Future<List<Map<String, Object?>>> projects() => db.query('account_projects', orderBy: 'name, id');
+  Future<List<Map<String, Object?>>> projects() async => [for(final p in await db.query('account_projects',orderBy:'name,id')) {...p,if(p['data_json'] is String)...Map<String,Object?>.from(jsonDecode(p['data_json'] as String) as Map)}];
 
   Future<void> edit(String id, Map<String, Object?> fields, {Map<String,Object?>? baseline}) async {
-    const allowed = {'title', 'description', 'due_date', 'priority', 'project_id', 'checklist', 'label_keys'};
+    const allowed = {'title', 'description', 'due_date', 'planned_date', 'priority', 'project_id', 'checklist', 'label_keys'};
     if (fields.keys.any((key) => !allowed.contains(key))) throw ArgumentError('Неизвестное поле');
     if (fields.containsKey('title') &&
         (fields['title'] is! String || (fields['title'] as String).trim().isEmpty || (fields['title'] as String).length > 240)) {
@@ -329,8 +375,9 @@ class AccountStore {
     }
     if (fields.containsKey('priority') && !['normal', 'high'].contains(fields['priority'])) throw ArgumentError('Неизвестный приоритет');
     if (fields['project_id'] != null && (fields['project_id'] is! int || (fields['project_id'] as int) <= 0)) throw ArgumentError('Некорректный проект');
-    if (fields['due_date'] != null) {
-      final value = fields['due_date'];
+    for(final key in ['due_date','planned_date']) {
+      if(fields[key]==null)continue;
+      final value = fields[key];
       final date = value is String ? DateTime.tryParse(value) : null;
       if (date == null || date.year < 1 || date.year > 9999 || date.toIso8601String().substring(0, 10) != value) throw ArgumentError('Некорректная дата');
     }
@@ -385,7 +432,8 @@ class AccountStore {
     if(projectId!=null&&projectId<1)throw ArgumentError('Некорректный проект');
     return db.transaction((tx) async {
       final id = operationUuid();
-      await tx.insert('account_tasks', {'local_id': id, 'title': text, 'status': 'todo', 'project_id': projectId});
+      final order=(await tx.rawQuery("SELECT COALESCE(MAX(board_order),0)+1024 AS n FROM account_tasks WHERE board_column='todo'")).single['n'];
+      await tx.insert('account_tasks', {'local_id': id, 'title': text, 'status': 'todo', 'project_id': projectId,'board_order':order});
       await tx.insert('account_queue', {'operation_uuid': id, 'local_id': id, 'kind': 'create', 'title': text});
       if(projectId!=null)await tx.insert('account_queue', {'operation_uuid':operationUuid(),'local_id':id,'kind':'edit','fields':jsonEncode({'project_id':projectId})});
       return id;
@@ -398,7 +446,7 @@ class AccountStore {
       final row = (await tx.query('account_tasks', where: 'local_id=?', whereArgs: [id])).single;
       if (row['status'] == status) return;
       if(baseline!=null&&row['status']!=baseline['status'])throw const DraftConflict('Статус уже изменился. Показана актуальная версия, повтори действие при необходимости.');
-      await tx.update('account_tasks', {'status': status}, where: 'local_id=?', whereArgs: [id]);
+      await tx.update('account_tasks', {'status': status,'board_column':status,'board_order':(await tx.rawQuery('SELECT COALESCE(MAX(board_order),0)+1024 AS n FROM account_tasks WHERE board_column=?',[status])).single['n']}, where: 'local_id=?', whereArgs: [id]);
       await tx.insert('account_queue', {'operation_uuid': operationUuid(), 'local_id': id, 'kind': 'status', 'status': status});
     });
   }
@@ -430,6 +478,8 @@ class AccountStore {
           }
         }
         body['fields'] = fields;
+      } else if(row['kind']=='column'){
+        body['column']=(jsonDecode(row['fields'] as String) as Map)['column'];
       } else {
         body['status'] = row['status'];
       }
@@ -462,7 +512,10 @@ class AccountStore {
   });
 
   /// Commit the complete scan at once. Never overwrite pending local changes.
-  Future<void> merge(List<Map<String, dynamic>> snapshot, {List<Map<String, dynamic>>? projects, List<Map<String, dynamic>>? labels}) => db.transaction((tx) async {
+  Future<void> merge(List<Map<String, dynamic>> snapshot, {List<Map<String, dynamic>>? projects, List<Map<String, dynamic>>? labels, List<Map<String,Object?>>? columns}) => db.transaction((tx) async {
+    if(columns!=null){
+      final valid=TaskColumns.validate(columns);await tx.delete('account_columns');for(final column in valid){await tx.insert('account_columns',column);}
+    }
     if (labels != null) {
       await tx.delete('account_labels', where: "state='sent'");
       for (final label in labels) {
@@ -473,7 +526,7 @@ class AccountStore {
     if (projects != null) {
       await tx.delete('account_projects');
       for (final project in projects) {
-        await tx.insert('account_projects', {'id': project['id'], 'name': project['name']});
+        await tx.insert('account_projects', {'id': project['id'], 'name': project['name'],'data_json':jsonEncode({for(final key in ['id','name','version','description','cover_url','archived_at'])if(project.containsKey(key))key:project[key]})});
       }
     }
     final seen = <int>{};

@@ -1,0 +1,14 @@
+{
+  "lib/workspace_api.dart": {
+    "source": "template/lib/workspace_api.dart",
+    "previous_sha256": "49478e043a5a0996fffb9032e9158ced1c4b66e03918a7f6664ad7d8c6682001"
+  },
+  "lib/client_media.dart": {
+    "source": "template/lib/client_media.dart",
+    "previous_sha256": "8cbeb57095fdc99021343ac09feaf924c8772ea765e6b832a94d456fff2349e7"
+  },
+  "test/android_port_test.dart": {
+    "source": "template/test/android_port_test.dart",
+    "previous_sha256": "ce1aa3437a60aad329bafe5635749b9d1c40e79b16781add6913e67c97dd7d31"
+  }
+}

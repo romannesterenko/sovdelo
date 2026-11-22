@@ -5,7 +5,7 @@ import 'account_store.dart';
 
 class AttachmentFiles {
   static const maxBytes=10*1024*1024, quota=250*1024*1024;
-  static const extensions=['pdf','txt','csv','jpg','jpeg','png','webp','zip','doc','docx','xls','xlsx'];
+  static const extensions=['pdf','txt','csv','jpg','jpeg','png','webp','gif','zip','doc','docx','xls','xlsx'];
   final AccountStore store;
   AttachmentFiles(this.store);
   Directory get root=>Directory('${store.db.path}.files');
