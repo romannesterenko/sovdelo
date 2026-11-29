@@ -56,11 +56,26 @@ class ManagerController {
   });
  }
  public function projectCover(Request $r,int $id){
-  $token=$this->token($r);$uid=$r->user()->id;
+  $this->token($r);
   $rules=['image_base64'=>'required|string|max:122880','expected_version'=>'required|integer|min:1','reason'=>'required|string|max:500','request_key'=>'required|uuid'];
   abort_if(array_diff(array_keys($r->all()),array_keys($rules)),422);
   $d=$r->validate($rules);$bytes=base64_decode($d['image_base64'],true);
   abort_unless($bytes!==false && base64_encode($bytes)===$d['image_base64'] && strlen($bytes)<=92160,422);
+  return $this->saveCover($r,$id,$d,$bytes);
+ }
+ public function projectCoverFile(Request $r,int $id){
+  $token=$this->token($r);
+  abort_unless(in_array('manager:projects:write',$token->abilities??[],true),403);
+  $this->projectsQuery($r)->findOrFail($id);
+  $rules=['image_file'=>'required|array:download_url,file_id,mime_type,file_name','image_file.download_url'=>'required|string|max:8192','image_file.file_id'=>'required|string|max:256','image_file.mime_type'=>'sometimes|string|max:128','image_file.file_name'=>'sometimes|string|max:512','expected_version'=>'required|integer|min:1','reason'=>'required|string|max:500','request_key'=>'required|uuid'];
+  abort_if(array_diff(array_keys($r->all()),['image_file','expected_version','reason','request_key']),422);
+  $d=$r->validate($rules);
+  $bytes=app(\App\Services\ManagerCoverDownload::class)->fetch($d['image_file']['download_url']);
+  return $this->saveCover($r,$id,$d,$bytes);
+ }
+ private function saveCover(Request $r,int $id,array $d,string $bytes){
+  $token=$this->token($r);$uid=$r->user()->id;
+  abort_unless(strlen($bytes)<=5*1024*1024,422);
   $info=@getimagesizefromstring($bytes);$mime=$info['mime']??null;
   $extensions=['image/png'=>'png','image/jpeg'=>'jpg','image/webp'=>'webp'];
   abort_unless(isset($extensions[$mime]) && $info[0]>0 && $info[1]>0 && $info[0]<=4096 && $info[1]<=4096,422);

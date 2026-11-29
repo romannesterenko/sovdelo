@@ -72,4 +72,37 @@ class ManagerMcpTest extends TestCase {
   $this->assertDatabaseCount('project_attachments',2);$this->assertDatabaseCount('manager_project_changes',2);
   foreach(\App\Models\ProjectAttachment::all() as $a)\Illuminate\Support\Facades\Storage::disk('local')->assertExists($a->path);
  }
+ public function test_file_cover_schema_scope_and_storage():void {
+  \Illuminate\Support\Facades\Storage::fake('local');
+  $u=User::create(['name'=>'Owner','email'=>'file-cover@example.com','password'=>'example-password-123'])->fresh();
+  $p=Project::create(['user_id'=>$u->id,'name'=>'Allowed']);
+  $hidden=Project::create(['user_id'=>$u->id,'name'=>'Hidden']);
+  $issue=function($abilities)use($u){$t=$u->createToken('test',$abilities,now()->addDay());$t->accessToken->auth_version=$u->auth_version;$t->accessToken->save();return $t->plainTextToken;};
+  $scope=['manager:tasks','manager:project:'.$p->id];$read=$issue($scope);$write=$issue([...$scope,'manager:projects:write']);
+  $rpc=function($token,$method,$params=[]){return $this->postJson('/api/v1/manager/mcp',['jsonrpc'=>'2.0','id'=>1,'method'=>$method,'params'=>$params],['Authorization'=>'Bearer '.$token])->assertOk()->json('result');};
+  $tools=array_column($rpc($write,'tools/list')['tools'],null,'name');
+  $schema=$tools['sovdelo_project_cover_file'];
+  $this->assertSame(['image_file'],$schema['_meta']['openai/fileParams']);
+  $this->assertFalse($schema['annotations']['readOnlyHint']);
+  $this->assertSame(['download_url','file_id'],$schema['inputSchema']['properties']['image_file']['required']);
+  $url='https://files.oaiusercontent.com/example';
+  $args=['project_id'=>$p->id,'expected_version'=>1,'image_file'=>['download_url'=>$url,'file_id'=>'file_test'],'reason'=>'Test','request_key'=>(string)\Illuminate\Support\Str::uuid()];
+  $call=fn($token,$args)=>$rpc($token,'tools/call',['name'=>'sovdelo_project_cover_file','arguments'=>$args]);
+  $mock=$this->mock(\App\Services\ManagerCoverDownload::class);
+  $mock->shouldReceive('fetch')->with($url)->twice()->andReturn(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='));
+  $this->assertTrue($call($read,$args)['isError']);
+  $this->assertTrue($call($write,array_replace($args,['project_id'=>$hidden->id]))['isError']);
+  $result=$call($write,$args);
+  $this->assertSame(2,json_decode($result['content'][0]['text'],true)['data']['version']);
+  $this->assertSame($result,$call($write,$args));
+  $this->assertDatabaseCount('project_attachments',1);
+  $this->assertDatabaseCount('manager_project_changes',1);
+ }
+ public function test_file_cover_rejects_untrusted_urls():void {
+  $service=new \App\Services\ManagerCoverDownload();
+  $this->assertSame('files.oaiusercontent.com',$service->host('https://files.oaiusercontent.com/file?sig=example'));
+  foreach(['http://files.oaiusercontent.com/file','https://127.0.0.1/','https://files.oaiusercontent.com.evil.example/','https://user@files.oaiusercontent.com/','https://files.oaiusercontent.com:8443/','https://other.blob.core.windows.net/'] as $url){
+   try{$service->host($url);$this->fail('Unsafe URL accepted');}catch(\Illuminate\Validation\ValidationException $e){$this->assertArrayHasKey('image_file',$e->errors());}
+  }
+ }
 }
