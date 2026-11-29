@@ -12,6 +12,7 @@ import NotificationCenter from './NotificationCenter.vue';
 import AccountSettings from './AccountSettings.vue';
 import DataTransfer from './DataTransfer.vue';
 import BoardSettings from './BoardSettings.vue';
+import {sameBoardData, canApplyBoardRefresh} from './boardRefresh';
 import {cardAnchor,backgroundAnchor} from './kanban';
 import {defaultBoardPreferences,readBoardPreferences,writeBoardPreferences,pruneBoardProjects,type BoardPreferences} from './boardPreferences';
 import {dateInZone,shiftDay,overdue,dueToday,upcoming} from './planning';
@@ -34,6 +35,7 @@ const zones=['Europe/Kaliningrad','Europe/Moscow','Europe/Samara','Asia/Yekateri
 function saveTimezone(){run(async()=>{const d=await api('/preferences','PATCH',{timezone:zoneDraft.value});user.value=d.user;showTimezone.value=false})}
 const extrasDirty=ref(false),extrasBusy=ref(false),timerBusy=ref(false),timerVersion=ref(0);
 watch(tasks,()=>timerVersion.value++);
+const editVersion=ref<number|undefined>(undefined);
 const baseline=ref(''),saved=ref(false),decision=ref<{title:string;text:string;accept:string;action:()=>void}|null>(null);
 const dirty=computed(()=>!!draft.value&&(snapshot(draft.value)!==baseline.value||!!subtext.value.trim()||extrasDirty.value));
 function guard(action:()=>void){if(busy.value||extrasBusy.value||timerBusy.value)return;if(dirty.value){decision.value={title:'Есть несохранённые изменения',text:'Если продолжить, изменения в текущей задаче будут потеряны.',accept:'Не сохранять и продолжить',action};nextTick(()=>document.querySelector<HTMLButtonElement>('.decision-cancel')?.focus())}else action()}
@@ -57,8 +59,8 @@ const heading=computed(()=>view.value==='project'?projects.value.find(p=>p.id===
 const ordered=computed(()=>[...tasks.value].sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)||a.id-b.id));
 const visible=computed(()=>ordered.value.filter(t=>(view.value==='project'?t.project_id===project.value:view.value==='today'?dueToday(t,today()):view.value==='inbox'?!t.project_id:view.value==='upcoming'?upcoming(t,today()):true)&&(filterProject.value==='all'||(filterProject.value==='none'?!t.project_id:String(t.project_id)===filterProject.value))&&(priorityFilter.value==='all'||t.priority===priorityFilter.value)&&(statusFilter.value==='all'||(statusFilter.value==='done'?t.status==='done':t.status!=='done'))&&(!query.value||(t.title+' '+(t.description||'')).toLowerCase().includes(query.value.toLowerCase()))).sort((a,b)=>{if(board.value)return (a.sort_order||0)-(b.sort_order||0)||a.id-b.id;if(view.value==='today')return Number(overdue(b,today()))-Number(overdue(a,today()))||(a.sort_order||0)-(b.sort_order||0)||a.id-b.id;if(view.value==='upcoming')return (a.planned_date||a.due_date||'').localeCompare(b.planned_date||b.due_date||'')||(a.sort_order||0)-(b.sort_order||0);return (a.sort_order||0)-(b.sort_order||0)||a.id-b.id}));
 function snapshot(t:Task){return JSON.stringify({id:t.id,title:t.title,description:t.description,project_id:t.project_id,status:t.status,board_column:t.board_column,priority:t.priority,due_date:t.due_date,planned_date:t.planned_date,checklist:t.checklist})}
-function refreshSummary(t:Task){tasks.value=tasks.value.map(x=>x.id===t.id?t:x);if(draft.value?.id===t.id){draft.value.labels=t.labels;draft.value.comments_count=t.comments_count;draft.value.attachments_count=t.attachments_count;draft.value.cover=t.cover;draft.value.cover_attachment_id=t.cover_attachment_id;draft.value.cover_disabled=t.cover_disabled;draft.value.version=t.version}}
-function openTask(t:Task){if(draft.value?.id!==t.id)detailTab.value='main';if(draft.value?.id!==t.id)extrasDirty.value=false;draft.value=JSON.parse(JSON.stringify({...t,checklist:t.checklist||[]}));baseline.value=snapshot(draft.value!);subtext.value='';saved.value=false;nextTick(()=>document.querySelector<HTMLInputElement>('#task-title')?.focus())}
+function refreshSummary(t:Task){tasks.value=tasks.value.map(x=>x.id===t.id?t:x);if(draft.value?.id===t.id){draft.value.labels=t.labels;draft.value.comments_count=t.comments_count;draft.value.attachments_count=t.attachments_count;draft.value.cover=t.cover;draft.value.cover_attachment_id=t.cover_attachment_id;draft.value.cover_disabled=t.cover_disabled;draft.value.version=t.version;if(snapshot({...t,checklist:t.checklist||[]})===baseline.value)editVersion.value=t.version}}
+function openTask(t:Task){if(draft.value?.id!==t.id)detailTab.value='main';if(draft.value?.id!==t.id)extrasDirty.value=false;draft.value=JSON.parse(JSON.stringify({...t,checklist:t.checklist||[]}));baseline.value=snapshot(draft.value!);editVersion.value=t.version;subtext.value='';saved.value=false;nextTick(()=>document.querySelector<HTMLInputElement>('#task-title')?.focus())}
 function select(t:Task){if(draft.value?.id===t.id)return;guard(()=>openTask(t))}
 function go(v:string,p:number|null=null){filterProject.value=v==='project'&&p!==null?String(p):'all';view.value=v;project.value=p;draft.value=null;subtext.value='';extrasDirty.value=false;showProjects.value=false}
 function navigate(v:string,p:number|null=null){guard(()=>{if(v==='archive'||v==='trash')run(async()=>{lifecycle.value=await api('/lifecycle');go(v,p)});else go(v,p)})}
@@ -66,7 +68,7 @@ function startAdd(column:string|null=null){guard(()=>{newColumn.value=column;dra
 function addTask(){run(async()=>{const t=await api('/tasks','POST',{title:newTitle.value.trim(),project_id:newProject.value,planned_date:newDate.value||null,due_date:newDeadline.value||null});tasks.value.push(t);showAdd.value=false;newTitle.value='';const target=newColumn.value;newColumn.value=null;if(target&&(t.board_column||t.status)!==target){try{const d=await api('/tasks/'+t.id+'/move','POST',{column:target,before_id:null});tasks.value=d.tasks;const updated=tasks.value.find(x=>x.id===t.id);openTask(updated||t)}catch(e){openTask(t);error.value='Задача создана, но не удалось переместить её в выбранный столбец: '+(e instanceof Error?e.message:'Ошибка соединения')}}else openTask(t);if(view.value==='archive'||view.value==='trash')go('all')})}
 function createProject(){guard(()=>performCreateProject())}
 function performCreateProject(){run(async()=>{const p=await api('/projects','POST',{name:projectName.value.trim()});projects.value.push(p);projectName.value='';go('project',p.id)})}
-function saveTask(){if(!draft.value||busy.value||extrasBusy.value||timerBusy.value)return;if(!draft.value.title.trim()){detailTab.value='main';error.value='Введите название задачи.';return;}addSub();run(async()=>{const t=await api('/tasks/'+draft.value!.id,'PATCH',draft.value);tasks.value=tasks.value.map(x=>x.id===t.id?t:x);openTask(t);saved.value=true})}
+function saveTask(){if(!draft.value||busy.value||extrasBusy.value||timerBusy.value)return;if(!draft.value.title.trim()){detailTab.value='main';error.value='Введите название задачи.';return;}addSub();run(async()=>{const t=await api('/tasks/'+draft.value!.id,'PATCH',{...draft.value,expected_version:editVersion.value});tasks.value=tasks.value.map(x=>x.id===t.id?t:x);openTask(t);saved.value=true})}
 function remove(){if(!draft.value||busy.value||extrasBusy.value||timerBusy.value)return;const id=draft.value.id;decision.value={title:'Переместить задачу в корзину?',text:'Задачу, чек-лист, файлы и комментарии можно будет восстановить из корзины.',accept:'В корзину',action:()=>{run(async()=>{await api('/tasks/'+id,'DELETE');tasks.value=tasks.value.filter(t=>t.id!==id);draft.value=null;subtext.value=''})}};nextTick(()=>document.querySelector<HTMLButtonElement>('.decision-cancel')?.focus())}
 function reschedule(t:Task,date:string){guard(()=>{draft.value=null;subtext.value='';extrasDirty.value=false;run(async()=>{const u=await api('/tasks/'+t.id,'PATCH',{planned_date:date});tasks.value=tasks.value.map(x=>x.id===u.id?u:x)})})}
 function openNotificationTask(id:number){guard(()=>{run(async()=>{await load();const t=tasks.value.find(t=>t.id===id);if(t){view.value='all';query.value='';statusFilter.value='all';filterProject.value='all';priorityFilter.value='all';openTask(t)}else error.value='Задача находится в архиве или корзине. Её можно открыть после восстановления.'})})}
@@ -123,6 +125,38 @@ watch([query,statusFilter,filterProject,priorityFilter,view,project],()=>{
  try{writeBoardPreferences(window.localStorage,id,currentBoardPreferences())}catch{}
 });
 function decisionFocus(e:KeyboardEvent){if(e.key!=='Tab')return;const buttons=Array.from(document.querySelectorAll<HTMLButtonElement>('.decision-dialog button'));if(!buttons.length)return;const first=buttons[0],last=buttons[buttons.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}
+// Background refresh never replaces a dirty draft or races a local mutation.
+let refreshEpoch=0, refreshPending=false, refreshStopped=false;
+let refreshTimer:ReturnType<typeof setInterval>|undefined;
+const refreshBlocked=()=>busy.value||extrasBusy.value||timerBusy.value||moving.value||dragging.value!==null||!!decision.value;
+watch([busy,extrasBusy,timerBusy,moving,dragging,user,view,project,draft],()=>{refreshEpoch++},{flush:'sync'});
+async function refreshBoard(){
+ if(refreshStopped||refreshPending||!ready.value||!user.value||document.hidden||refreshBlocked())return;
+ const epoch=refreshEpoch, owner=user.value;
+ refreshPending=true;
+ try{
+  const response=await fetch('/data',{credentials:'same-origin',headers:{Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(10000)});
+  if(!response.ok)return;
+  const data=await response.json();
+  if(!canApplyBoardRefresh(epoch,refreshEpoch,refreshStopped||refreshBlocked()||document.hidden||user.value!==owner))return;
+  if(!Array.isArray(data.tasks)||!Array.isArray(data.projects)||!Array.isArray(data.columns))return;
+  if(!sameBoardData(tasks.value,data.tasks))tasks.value=data.tasks;
+  if(!sameBoardData(projects.value,data.projects))projects.value=data.projects;
+  if(!sameBoardData(columns.value,data.columns))columns.value=data.columns;
+  const current=draft.value;
+  if(current){
+   const remote=tasks.value.find(t=>t.id===current.id);
+   if(remote&&!dirty.value&&!sameBoardData(current,{...remote,checklist:remote.checklist||[]})){
+    draft.value=JSON.parse(JSON.stringify({...remote,checklist:remote.checklist||[]}));
+    baseline.value=snapshot(draft.value!);editVersion.value=remote.version;
+   }
+   // Missing tasks stay open; a subsequent save is rejected by the server.
+  }
+ }catch{/* Temporary network failures are retried on the next tick. */}
+ finally{refreshPending=false;}
+}
+onMounted(()=>{refreshTimer=setInterval(refreshBoard,5000);window.addEventListener('online',refreshBoard);document.addEventListener('visibilitychange',refreshBoard)});
+onUnmounted(()=>{refreshStopped=true;if(refreshTimer)clearInterval(refreshTimer);window.removeEventListener('online',refreshBoard);document.removeEventListener('visibilitychange',refreshBoard)});
 </script>
 <template>
 <div :class="['shell',{light}]">

@@ -29,6 +29,16 @@ class WorkspaceTest extends TestCase {
   $this->getJson('/data')->assertJsonPath('tasks.0.status','doing')->assertJsonPath('tasks.0.checklist.0.text','Проверить сохранение');
  }
 
+ public function test_web_task_save_rejects_stale_version():void {
+  $this->actingAs($this->account());
+  $task=$this->postJson('/tasks',['title'=>'Original'])->assertCreated()->json();
+  $url='/tasks/'.$task['id'];
+  $this->patchJson($url,['title'=>'Remote'])->assertOk();
+  $this->patchJson($url,['title'=>'Local','expected_version'=>$task['version']])->assertConflict();
+  $fresh=$this->getJson('/data')->assertOk()->assertJsonPath('tasks.0.title','Remote')->json('tasks.0');
+  $this->patchJson($url,['title'=>'Local','expected_version'=>$fresh['version']])->assertOk()->assertJsonPath('title','Local');
+ }
+
  public function test_new_task_response_has_database_defaults():void {
   $this->actingAs($this->account())->postJson('/tasks',['title'=>'Новая задача'])
    ->assertCreated()->assertJsonPath('status','todo')->assertJsonPath('priority','normal')->assertJsonPath('checklist',[]);

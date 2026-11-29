@@ -17,7 +17,7 @@ class TaskOrder
   return $this->locked($userId,function()use($userId,$data){$this->checkProject($userId,$data['project_id']??null);$t=new Task($data+['user_id'=>$userId,'checklist'=>[]]);$t->status='todo';$t->sort_order=$this->tail($userId,'todo');$t->save();return $t->fresh();});
  }
  public function update(int $userId,int $id,array $data):Task {
-  return $this->locked($userId,function()use($userId,$id,$data){$t=$this->owned($userId,$id);$project=$t->project_id;$status=$t->status;$oldColumn=$t->board_column;$t->fill($data);if(isset($data['board_column'])){$c=app(BoardColumns::class)->resolve($userId,$data['board_column']);$t->board_column=$c->key;$t->status=$c->kind;}elseif($status!==$t->status)$t->board_column=$t->status;$this->checkProject($userId,$t->project_id);
+  return $this->locked($userId,function()use($userId,$id,$data){$t=$this->owned($userId,$id);if(isset($data['expected_version'])){abort_unless(Task::whereKey($id)->activeBoard()->exists(),422,'Задача больше не активна.');abort_unless((int)$data['expected_version']===(int)$t->version,409,'Задача изменена другим клиентом. Скопируйте свои правки, закройте карточку и откройте её снова.');unset($data['expected_version']);}$project=$t->project_id;$status=$t->status;$oldColumn=$t->board_column;$t->fill($data);if(isset($data['board_column'])){$c=app(BoardColumns::class)->resolve($userId,$data['board_column']);$t->board_column=$c->key;$t->status=$c->kind;}elseif($status!==$t->status)$t->board_column=$t->status;$this->checkProject($userId,$t->project_id);
    if($project!==$t->project_id||$oldColumn!==$t->board_column)$t->sort_order=$this->tail($userId,$t->board_column);
    if($t->status==='done')app(TaskTimer::class)->closeTask($userId,$id,'completed');$t->save();return $t->fresh();});
  }
