@@ -50,4 +50,26 @@ class ManagerMcpTest extends TestCase {
  $task=$call($write,'create',['project_id'=>$p['id'],'title'=>'New task','reason'=>'Test','request_key'=>(string)\Illuminate\Support\Str::uuid()]);
  $this->assertSame('New task',json_decode($task['content'][0]['text'],true)['data']['title']);
  }
+ public function test_project_cover_scope_version_replay_and_replacement():void {
+  \Illuminate\Support\Facades\Storage::fake('local');
+  $u=User::create(['name'=>'Owner','email'=>'cover-mcp@example.com','password'=>'example-password-123'])->fresh();
+  $p=Project::create(['user_id'=>$u->id,'name'=>'Allowed']);
+  $hidden=Project::create(['user_id'=>$u->id,'name'=>'Hidden']);
+  $issue=function($abilities)use($u){$t=$u->createToken('test',$abilities,now()->addDay());$t->accessToken->auth_version=$u->auth_version;$t->accessToken->save();return $t->plainTextToken;};
+  $scope=['manager:tasks','manager:project:'.$p->id];$read=$issue($scope);$write=$issue([...$scope,'manager:projects:write']);
+  $call=function($token,$args){return $this->postJson('/api/v1/manager/mcp',['jsonrpc'=>'2.0','id'=>1,'method'=>'tools/call','params'=>['name'=>'sovdelo_project_cover','arguments'=>$args]],['Authorization'=>'Bearer '.$token])->assertOk()->json('result');};
+  $args=['project_id'=>$p->id,'expected_version'=>1,'image_base64'=>'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','reason'=>'Test','request_key'=>(string)\Illuminate\Support\Str::uuid()];
+  $this->assertTrue($call($read,$args)['isError']);
+  $this->assertTrue($call($write,array_replace($args,['project_id'=>$hidden->id]))['isError']);
+  $this->assertTrue($call($write,array_replace($args,['image_base64'=>base64_encode('not an image')]))['isError']);
+  $result=$call($write,$args);$data=json_decode($result['content'][0]['text'],true)['data'];
+  $this->assertSame(2,$data['version']);$this->assertNotNull($data['cover_url']);
+  $this->assertSame($result,$call($write,$args));$this->assertDatabaseCount('project_attachments',1);
+  $next=array_replace($args,['request_key'=>(string)\Illuminate\Support\Str::uuid()]);
+  $this->assertTrue($call($write,$next)['isError']);
+  $next['expected_version']=2;$replacement=json_decode($call($write,$next)['content'][0]['text'],true)['data'];
+  $this->assertSame(3,$replacement['version']);$this->assertNotSame($data['cover_url'],$replacement['cover_url']);
+  $this->assertDatabaseCount('project_attachments',2);$this->assertDatabaseCount('manager_project_changes',2);
+  foreach(\App\Models\ProjectAttachment::all() as $a)\Illuminate\Support\Facades\Storage::disk('local')->assertExists($a->path);
+ }
 }

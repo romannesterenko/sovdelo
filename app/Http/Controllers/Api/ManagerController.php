@@ -55,6 +55,40 @@ class ManagerController {
    return ApiData::response($after,$id===null?201:200);
   });
  }
+ public function projectCover(Request $r,int $id){
+  $token=$this->token($r);$uid=$r->user()->id;
+  $rules=['image_base64'=>'required|string|max:122880','expected_version'=>'required|integer|min:1','reason'=>'required|string|max:500','request_key'=>'required|uuid'];
+  abort_if(array_diff(array_keys($r->all()),array_keys($rules)),422);
+  $d=$r->validate($rules);$bytes=base64_decode($d['image_base64'],true);
+  abort_unless($bytes!==false && base64_encode($bytes)===$d['image_base64'] && strlen($bytes)<=92160,422);
+  $info=@getimagesizefromstring($bytes);$mime=$info['mime']??null;
+  $extensions=['image/png'=>'png','image/jpeg'=>'jpg','image/webp'=>'webp'];
+  abort_unless(isset($extensions[$mime]) && $info[0]>0 && $info[1]>0 && $info[0]<=4096 && $info[1]<=4096,422);
+  abort_unless((new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes)===$mime,422);
+  $hash=hash('sha256',json_encode(['cover',$id,$d['expected_version'],$d['reason'],hash('sha256',$bytes)],JSON_THROW_ON_ERROR));
+  $disk=\Illuminate\Support\Facades\Storage::disk('local');$path=null;
+  try{return DB::transaction(function()use($r,$id,$token,$uid,$d,$hash,$bytes,$mime,$extensions,$disk,&$path){
+   User::whereKey($uid)->lockForUpdate()->firstOrFail();
+   $fresh=PersonalAccessToken::whereKey($token->id)->lockForUpdate()->firstOrFail();
+   $r->user()->withAccessToken($fresh);$this->token($r);
+   abort_unless(in_array('manager:projects:write',$fresh->abilities??[],true),403);
+   $p=$this->projectsQuery($r)->findOrFail($id);
+   $old=DB::table('manager_project_changes')->where('token_id',$fresh->id)->where('request_key',$d['request_key'])->first();
+   if($old){abort_unless(hash_equals($old->fingerprint,$hash),409);return ApiData::response(json_decode($old->result,true,512,JSON_THROW_ON_ERROR));}
+   abort_unless($p->version===(int)$d['expected_version'],409);
+   abort_if(\App\Models\ProjectAttachment::where('project_id',$id)->count()>=50,422);
+   $total=\App\Models\ProjectAttachment::whereIn('project_id',Project::where('user_id',$uid)->select('id'))->sum('bytes')+\App\Models\TaskAttachment::whereIn('task_id',Task::withTrashed()->where('user_id',$uid)->select('id'))->sum('bytes');
+   abort_if($total+strlen($bytes)>250*1024*1024,422);
+   $before=ApiData::deviceProject($p);
+   $path='project-files/'.$uid.'/'.(string)\Illuminate\Support\Str::uuid().'.'.$extensions[$mime];
+   if(!$disk->put($path,$bytes))throw new \RuntimeException('Cover storage failed');
+   $a=\App\Models\ProjectAttachment::create(['project_id'=>$id,'name'=>'mcp-cover.'.$extensions[$mime],'path'=>$path,'bytes'=>strlen($bytes),'image_mime'=>$mime]);
+   $p->cover_attachment_id=$a->id;$p->cover_disabled=false;$p->version++;$p->saveQuietly();
+   $after=ApiData::deviceProject($p->fresh());
+   DB::table('manager_project_changes')->insert(['user_id'=>$uid,'token_id'=>$fresh->id,'project_id'=>$id,'request_key'=>$d['request_key'],'fingerprint'=>$hash,'reason'=>$d['reason'],'before'=>json_encode($before,JSON_THROW_ON_ERROR),'result'=>json_encode($after,JSON_THROW_ON_ERROR),'created_at'=>now()]);
+   return ApiData::response($after);
+  },1);}catch(\Throwable $e){if($path)$disk->delete($path);throw $e;}
+ }
  public function columns(Request $r){$this->token($r);return ApiData::response(app(BoardColumns::class)->all($r->user()->id)->map(fn($c)=>['key'=>$c->key,'name'=>$c->name,'kind'=>$c->kind]));}
  public function tasks(Request $r){$q=$this->tasksQuery($r);$d=$r->validate(['project_id'=>'sometimes|integer|min:1','status'=>['sometimes',Rule::in(['todo','doing','done'])]]);if(isset($d['project_id'])){$this->projectsQuery($r)->findOrFail($d['project_id']);$q->where('project_id',$d['project_id']);}if(isset($d['status']))$q->where('status',$d['status']);return ApiData::page($q->orderBy('id')->paginate($this->per($r),["*"],"page",(int)$r->input("page",1)),[ApiData::class,'task']);}
  public function show(Request $r,int $task){return ApiData::response(ApiData::task($this->tasksQuery($r)->findOrFail($task)));}
