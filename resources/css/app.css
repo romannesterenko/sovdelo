@@ -120,3 +120,10 @@ html,body,#app{height:100%;min-height:0}
 .task-number .task-number-button{display:inline-flex;align-items:center;gap:5px;padding:3px 6px;min-height:26px;font-size:12px;font-weight:500;line-height:1.2;background:transparent;color:inherit;border:1px solid currentColor;border-radius:5px;cursor:pointer}
 .task-number small{font-size:11px;overflow-wrap:anywhere}
 .task-number-button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+
+/* Compact identifiers at the bottom right of Kanban cards. */
+.board-task-identifiers{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;margin-left:auto;flex:0 0 auto}
+.board-task-identifiers .board-priority-flag{margin:0}
+.board-task-identifiers .task-number{justify-content:flex-end;color:inherit}
+.board-task-identifiers .task-number-button{border:0;padding:2px 0;min-height:20px;opacity:.75}
+.board-task-identifiers .task-number-button:hover,.board-task-identifiers .task-number-button:focus-visible{opacity:1}
