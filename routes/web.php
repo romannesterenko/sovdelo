@@ -31,6 +31,9 @@ Route::middleware(['auth',\App\Http\Middleware\EnsureAccountSession::class])->gr
  Route::put('/board-columns',[\App\Http\Controllers\BoardColumnsController::class,'save']);
  Route::get('/account/api-devices',fn(Request $r)=>['items'=>app(\App\Services\ApiDevices::class)->listing($r->user())]);
  Route::post('/account/api-devices/{device}/revoke',function(Request $r,int $device){$d=$r->validate(['current_password'=>'required|string|max:128']);app(\App\Services\ApiDevices::class)->revoke($r->user()->id,$device,$d['current_password']);return ['revoked'=>true];})->whereNumber('device')->middleware('throttle:6,1');
+ Route::get('/account/managers',[\App\Http\Controllers\ManagerAccessController::class,'index']);
+ Route::get('/account/managers/history',[\App\Http\Controllers\ManagerAccessController::class,'history']);
+ Route::post('/account/managers/{manager}/revoke',[\App\Http\Controllers\ManagerAccessController::class,'revoke'])->whereNumber('manager')->middleware('throttle:6,1');
  Route::get('/account',[\App\Http\Controllers\AccountController::class,'profile']);
  Route::patch('/account',[\App\Http\Controllers\AccountController::class,'update']);
  Route::put('/account/password',[\App\Http\Controllers\AccountController::class,'password'])->middleware('throttle:6,1');
