@@ -101,6 +101,12 @@ class ManagerMcpTest extends TestCase {
  public function test_file_cover_rejects_untrusted_urls():void {
   $service=new \App\Services\ManagerCoverDownload();
   $this->assertSame('files.oaiusercontent.com',$service->host('https://files.oaiusercontent.com/file?sig=example'));
+  try {
+   $service->host('https://unknown.example/private-path?sig=secret-token');
+   $this->fail('Unsafe URL accepted');
+  } catch (\Illuminate\Validation\ValidationException $e) {
+   $this->assertSame(['Unsupported file host: unknown.example.'], $e->errors()['image_file']);
+  }
   foreach(['http://files.oaiusercontent.com/file','https://127.0.0.1/','https://files.oaiusercontent.com.evil.example/','https://user@files.oaiusercontent.com/','https://files.oaiusercontent.com:8443/','https://other.blob.core.windows.net/'] as $url){
    try{$service->host($url);$this->fail('Unsafe URL accepted');}catch(\Illuminate\Validation\ValidationException $e){$this->assertArrayHasKey('image_file',$e->errors());}
   }

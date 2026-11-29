@@ -28,7 +28,7 @@ class ManagerCoverDownload
                 $allowed = $allowed || $host === $suffix || str_ends_with($host, '.'.$suffix);
             }
         }
-        if (!$allowed) $this->fail('Unsupported file host.');
+        if (!$allowed) $this->fail('Unsupported file host: '.substr($host, 0, 253).'.');
         return $host;
     }
 
