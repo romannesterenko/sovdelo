@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MarkdownView from './MarkdownView.vue';
 import {ref,onMounted} from 'vue';
 const props=defineProps<{csrf:string}>();
 const emit=defineEmits<{working:[boolean]}>();
@@ -53,7 +54,7 @@ function older(){const oldest=activity.value.at(-1)?.id;if(!oldest)return;run(as
     <p class="muted">Страница {{page}} из {{lastPage}}. Фильтр применяется к текущей странице.</p>
     <div class="control-tasks"><article v-for="t in tasks.filter(t=>!filter||t.workflow.state===filter)" :key="t.id" class="control-task">
      <button type="button" class="control-title" @click="openedTask=openedTask===t.id?null:t.id;note=''">#{{t.id}} · {{t.title}}</button><p>{{stateNames[t.workflow.state]||t.workflow.state}} · {{t.workflow.agent_name||'Исполнитель не назначен'}}</p>
-     <section v-if="openedTask===t.id"><p class="control-text">{{t.description||'Без описания'}}</p><label>Исполнитель<select :value="t.workflow.agent_id||''" :disabled="t.workflow.state==='done'" @change="assign(t,$event)"><option value="">Не назначен</option><option v-for="a in agents.filter(a=>a.project_id===selected&&(a.valid||a.id===t.workflow.agent_id))" :key="a.id" :value="a.id" :disabled="!a.valid">{{a.name}}{{a.valid?'':' · доступ отозван'}}</option></select></label>
+     <section v-if="openedTask===t.id"><MarkdownView :source="t.description"/><label>Исполнитель<select :value="t.workflow.agent_id||''" :disabled="t.workflow.state==='done'" @change="assign(t,$event)"><option value="">Не назначен</option><option v-for="a in agents.filter(a=>a.project_id===selected&&(a.valid||a.id===t.workflow.agent_id))" :key="a.id" :value="a.id" :disabled="!a.valid">{{a.name}}{{a.valid?'':' · доступ отозван'}}</option></select></label>
       <section v-if="t.workflow.report" class="extras-confirm"><strong>Отчёт исполнителя</strong><p class="control-text">{{t.workflow.report}}</p></section>
       <label>Комментарий постановщика<textarea v-model="note" maxlength="8000" rows="3"/></label>
       <div class="control-actions"><template v-if="t.workflow.state==='review'"><button type="button" class="primary" @click="act(t,'accept')">Принять · Готово</button><button type="button" @click="act(t,'changes')">На доработку</button></template>
