@@ -31,6 +31,31 @@ class ManagerMcpTest extends TestCase {
  $rpc['params']=['name'=>'sovdelo_create','arguments'=>['project_id'=>$p->id,'title'=>'MCP task','reason'=>'Test','request_key'=>(string)\Illuminate\Support\Str::uuid()]];
  $result=$this->postJson('/api/v1/manager/mcp',$rpc,['Authorization'=>'Bearer '.$token])->assertOk()->json('result.content.0.text');$this->assertSame('MCP task',json_decode($result,true)['data']['title']);
  }
+ public function test_oauth_refresh_rotation_and_revocation():void {
+  $u=User::create(['name'=>'Owner','email'=>'refresh@example.com','password'=>'example-password-123'])->fresh();
+  $p=Project::create(['user_id'=>$u->id,'name'=>'Allowed']);
+  $verifier=str_repeat('a',43);$callback=\App\Http\Controllers\ManagerOAuthController::CALLBACK;
+  $params=['client_id'=>'sovdelo-chatgpt','redirect_uri'=>$callback,'response_type'=>'code','code_challenge'=>rtrim(strtr(base64_encode(hash('sha256',$verifier,true)),'+/','-_'),'='),'code_challenge_method'=>'S256','state'=>'test-state'];
+  $this->actingAs($u)->get('/manager/oauth/authorize?'.http_build_query($params))->assertOk();
+  $response=$this->post('/manager/oauth/authorize',['projects'=>[$p->id]])->assertRedirect();parse_str(parse_url($response->headers->get('Location'),PHP_URL_QUERY),$query);
+  $url='/api/v1/manager/oauth/token';
+  $first=$this->postJson($url,['grant_type'=>'authorization_code','client_id'=>'sovdelo-chatgpt','redirect_uri'=>$callback,'code'=>$query['code'],'code_verifier'=>$verifier])->assertOk()->json();
+  $id=(int)explode('|',$first['access_token'])[0];
+  $this->assertDatabaseHas('manager_oauth_refresh',['token_id'=>$id,'digest'=>hash('sha256',$first['refresh_token'])]);
+  $this->travel(8)->days();
+  $body=['grant_type'=>'refresh_token','client_id'=>'sovdelo-chatgpt','refresh_token'=>$first['refresh_token']];
+  $this->postJson($url,array_replace($body,['client_id'=>'wrong']))->assertStatus(400);
+  $second=$this->postJson($url,$body)->assertOk()->json();
+  $this->assertNotSame($first['refresh_token'],$second['refresh_token']);
+  $this->assertNotSame($first['access_token'],$second['access_token']);
+  $this->assertSame($id,(int)explode('|',$second['access_token'])[0]);
+  $this->assertNull(\Laravel\Sanctum\PersonalAccessToken::findToken($first['access_token']));
+  $this->assertSame(['manager:tasks','manager:project:'.$p->id],\Laravel\Sanctum\PersonalAccessToken::findToken($second['access_token'])->abilities);
+  $this->postJson($url,$body)->assertStatus(400)->assertJson(['error'=>'invalid_grant']);
+  $this->assertNull(\Laravel\Sanctum\PersonalAccessToken::findToken($second['access_token']));
+  $this->postJson($url,array_replace($body,['refresh_token'=>$second['refresh_token']]))->assertStatus(400);
+  $this->assertDatabaseMissing('manager_oauth_refresh',['token_id'=>$id]);
+ }
  public function test_project_write_requires_consent_and_grants_only_created_project():void {
  $u=User::create(['name'=>'Owner','email'=>'project-write@example.com','password'=>'example-password-123'])->fresh();
  $hidden=Project::create(['user_id'=>$u->id,'name'=>'Hidden']);

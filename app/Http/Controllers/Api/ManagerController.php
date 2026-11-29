@@ -40,7 +40,7 @@ class ManagerController {
   ksort($d);$hash=hash('sha256',json_encode([$id,$d],JSON_THROW_ON_ERROR));
   return app(RecurringTasks::class)->locked($uid,function()use($r,$id,$token,$uid,$d,$hash){
    $fresh=PersonalAccessToken::whereKey($token->id)->lockForUpdate()->firstOrFail();
-   $r->user()->withAccessToken($fresh);$this->token($r);
+   abort_unless(hash_equals($fresh->token,$token->token),401);$r->user()->withAccessToken($fresh);$this->token($r);
    abort_unless(in_array('manager:projects:write',$fresh->abilities??[],true),403);
    $old=DB::table('manager_project_changes')->where('token_id',$fresh->id)->where('request_key',$d['request_key'])->first();
    if($old){abort_unless(hash_equals($old->fingerprint,$hash),409);$this->projectsQuery($r)->findOrFail($old->project_id);return ApiData::response(json_decode($old->result,true,512,JSON_THROW_ON_ERROR),$id===null?201:200);}
@@ -85,7 +85,7 @@ class ManagerController {
   try{return DB::transaction(function()use($r,$id,$token,$uid,$d,$hash,$bytes,$mime,$extensions,$disk,&$path){
    User::whereKey($uid)->lockForUpdate()->firstOrFail();
    $fresh=PersonalAccessToken::whereKey($token->id)->lockForUpdate()->firstOrFail();
-   $r->user()->withAccessToken($fresh);$this->token($r);
+   abort_unless(hash_equals($fresh->token,$token->token),401);$r->user()->withAccessToken($fresh);$this->token($r);
    abort_unless(in_array('manager:projects:write',$fresh->abilities??[],true),403);
    $p=$this->projectsQuery($r)->findOrFail($id);
    $old=DB::table('manager_project_changes')->where('token_id',$fresh->id)->where('request_key',$d['request_key'])->first();
@@ -116,7 +116,8 @@ class ManagerController {
  private function mutate(Request $r,?int $id){
   $token=$this->token($r);$d=$this->fields($r,$id===null);$uid=$r->user()->id;
   return app(RecurringTasks::class)->locked($uid,function()use($r,$id,$token,$d,$uid){
-   abort_unless(PersonalAccessToken::whereKey($token->id)->exists(),401);$this->token($r);
+   $fresh=PersonalAccessToken::whereKey($token->id)->lockForUpdate()->first();
+   abort_unless($fresh&&hash_equals($fresh->token,$token->token),401);$r->user()->withAccessToken($fresh);$this->token($r);
    $task=$id===null?null:$this->tasksQuery($r)->findOrFail($id);
    $project=$this->projectsQuery($r)->findOrFail($task?->project_id??$d['project_id']);
    $key=$d['request_key'];$reason=$d['reason'];$expected=$d['expected_version']??null;
