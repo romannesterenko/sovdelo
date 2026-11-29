@@ -72,3 +72,14 @@ Route::prefix('v1/agent')->withoutMiddleware(EnsureFrontendRequestsAreStateful::
  Route::post('/tasks/{task}/actions',[$controller,'action'])->whereNumber('task');
  Route::get('/activity',[$controller,'activity']);
 });
+
+Route::prefix('v1/manager')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)
+ ->middleware(['auth:sanctum','throttle:workspace-api'])->group(function(){
+ $c=\App\Http\Controllers\Api\ManagerController::class;
+ Route::get('/projects',[$c,'projects']);
+ Route::get('/columns',[$c,'columns']);
+ Route::get('/tasks',[$c,'tasks']);
+ Route::get('/tasks/{task}',[$c,'show'])->whereNumber('task');
+ Route::post('/tasks',[$c,'create']);
+ Route::patch('/tasks/{task}',[$c,'update'])->whereNumber('task');
+});

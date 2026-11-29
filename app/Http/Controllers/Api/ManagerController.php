@@ -1,0 +1,63 @@
+<?php
+namespace App\Http\Controllers\Api;
+
+use App\Models\{Project,Task,User};
+use App\Services\{ApiData,BoardColumns,RecurringTasks,TaskOrder};
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Laravel\Sanctum\PersonalAccessToken;
+
+class ManagerController {
+ private function token(Request $r): PersonalAccessToken {
+  $t=$r->user()->currentAccessToken();
+  abort_unless($t instanceof PersonalAccessToken && in_array('manager:tasks',$t->abilities??[],true),403);
+  abort_unless((int)$t->auth_version===(int)User::findOrFail($r->user()->id)->auth_version,401);
+  abort_if($t->expires_at && $t->expires_at->isPast(),401);
+  if(app()->environment('production')) abort_unless($r->isSecure(),403);
+  abort_if(strlen($r->getContent())>131072,413);
+  return $t;
+ }
+ private function projectsQuery(Request $r) {
+  $t=$this->token($r);$ids=[];
+  foreach($t->abilities as $ability) if(preg_match('/^manager:project:([1-9][0-9]*)$/D',$ability,$m)) $ids[]=(int)$m[1];
+  return Project::where('user_id',$r->user()->id)->whereNull('archived_at')->whereIn('id',$ids);
+ }
+ private function tasksQuery(Request $r) {
+  return Task::where('user_id',$r->user()->id)->activeBoard()->whereIn('project_id',$this->projectsQuery($r)->select('id'));
+ }
+ private function per(Request $r):int {return $r->validate(['page'=>'sometimes|integer|min:1','per_page'=>'sometimes|integer|min:1|max:100'])['per_page']??25;}
+ public function projects(Request $r){return ApiData::page($this->projectsQuery($r)->orderBy('id')->paginate($this->per($r)),[ApiData::class,'project']);}
+ public function columns(Request $r){$this->token($r);return ApiData::response(app(BoardColumns::class)->all($r->user()->id)->map(fn($c)=>['key'=>$c->key,'name'=>$c->name,'kind'=>$c->kind]));}
+ public function tasks(Request $r){$q=$this->tasksQuery($r);$d=$r->validate(['project_id'=>'sometimes|integer|min:1','status'=>['sometimes',Rule::in(['todo','doing','done'])]]);if(isset($d['project_id'])){$this->projectsQuery($r)->findOrFail($d['project_id']);$q->where('project_id',$d['project_id']);}if(isset($d['status']))$q->where('status',$d['status']);return ApiData::page($q->orderBy('id')->paginate($this->per($r)),[ApiData::class,'task']);}
+ public function show(Request $r,int $task){return ApiData::response(ApiData::task($this->tasksQuery($r)->findOrFail($task)));}
+ private function fields(Request $r,bool $create):array {
+  $rules=['title'=>($create?'required':'sometimes|required').'|string|max:240','description'=>'sometimes|nullable|string|max:20000','status'=>['sometimes',Rule::in(['todo','doing','done'])],'column'=>'sometimes|required|string|max:40','priority'=>['sometimes',Rule::in(['normal','high'])],'due_date'=>'sometimes|nullable|date_format:Y-m-d','planned_date'=>'sometimes|nullable|date_format:Y-m-d','checklist'=>'sometimes|array|max:100','checklist.*'=>'required|array:text,done','checklist.*.text'=>'required|string|max:500','checklist.*.done'=>'required|boolean','reason'=>'required|string|max:500','request_key'=>'required|uuid'];
+  $rules[$create?'project_id':'expected_version']='required|integer|min:1';
+  abort_if(array_diff(array_keys($r->all()),array_keys($rules)),422);
+  $d=$r->validate($rules);abort_if(isset($d['column'],$d['status']),422);return $d;
+ }
+ private function mutate(Request $r,?int $id){
+  $token=$this->token($r);$d=$this->fields($r,$id===null);$uid=$r->user()->id;
+  return app(RecurringTasks::class)->locked($uid,function()use($r,$id,$token,$d,$uid){
+   abort_unless(PersonalAccessToken::whereKey($token->id)->exists(),401);$this->token($r);
+   $task=$id===null?null:$this->tasksQuery($r)->findOrFail($id);
+   $project=$this->projectsQuery($r)->findOrFail($task?->project_id??$d['project_id']);
+   $key=$d['request_key'];$reason=$d['reason'];$expected=$d['expected_version']??null;
+   $canonical=function($v)use(&$canonical){if(!is_array($v))return $v;if(!array_is_list($v))ksort($v);return array_map($canonical,$v);};
+   $hash=hash('sha256',json_encode([$id,$canonical($d)],JSON_THROW_ON_ERROR));
+   $old=DB::table('manager_changes')->where('token_id',$token->id)->where('request_key',$key)->first();
+   if($old){abort_unless($old->fingerprint===$hash,409);$this->tasksQuery($r)->findOrFail($old->task_id);return ApiData::response(json_decode($old->result,true,512,JSON_THROW_ON_ERROR),$id===null?201:200);}
+   if($task)abort_unless($task->version===(int)$expected,409);
+   $before=$task?ApiData::task($task):null;
+   unset($d['request_key'],$d['reason'],$d['expected_version'],$d['project_id']);
+   if(isset($d['column'])){$d['board_column']=$d['column'];unset($d['column']);}
+   if(!$task){$task=app(TaskOrder::class)->create($uid,['title'=>$d['title'],'project_id'=>$project->id]);}
+   $task=app(TaskOrder::class)->update($uid,$task->id,$d);$after=ApiData::task($task);
+   DB::table('manager_changes')->insert(['user_id'=>$uid,'token_id'=>$token->id,'project_id'=>$project->id,'task_id'=>$task->id,'request_key'=>$key,'fingerprint'=>$hash,'reason'=>$reason,'before'=>json_encode($before,JSON_THROW_ON_ERROR),'result'=>json_encode($after,JSON_THROW_ON_ERROR),'created_at'=>now()]);
+   return ApiData::response($after,$id===null?201:200);
+  });
+ }
+ public function create(Request $r){return $this->mutate($r,null);}
+ public function update(Request $r,int $task){return $this->mutate($r,$task);}
+}
