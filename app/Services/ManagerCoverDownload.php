@@ -23,7 +23,10 @@ class ManagerCoverDownload
         foreach (['oaiusercontent.com', 'blob.core.windows.net'] as $suffix) {
             // Azure is restricted to the known OpenAI file storage account prefix.
             if ($suffix === 'blob.core.windows.net') {
-                $allowed = $allowed || (bool) preg_match('/^oaidalleapiprodscus\\.blob\\.core\\.windows\\.net$/D', $host);
+                $allowed = $allowed || in_array($host, [
+                    'oaidalleapiprodscus.blob.core.windows.net',
+                    'oaisdmntprnortheu.blob.core.windows.net',
+                ], true);
             } else {
                 $allowed = $allowed || $host === $suffix || str_ends_with($host, '.'.$suffix);
             }
