@@ -5,6 +5,15 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 class ManagerMcpTest extends TestCase {
  use RefreshDatabase;
+ public function test_anonymous_mcp_discovery_requires_oauth():void {
+ $url='/api/v1/manager/mcp';
+ $challenge='Bearer resource_metadata="https://xn--b1aedylep.xn--p1ai/.well-known/oauth-protected-resource/api/v1/manager/mcp"';
+ $this->getJson($url)->assertUnauthorized()->assertHeader('WWW-Authenticate',$challenge);
+ $rpc=['jsonrpc'=>'2.0','id'=>1,'method'=>'initialize','params'=>['protocolVersion'=>'2025-03-26','capabilities'=>(object)[],'clientInfo'=>['name'=>'diagnostics','version'=>'1.0']]];
+ $this->postJson($url,$rpc)->assertUnauthorized()->assertHeader('WWW-Authenticate',$challenge);
+ $this->postJson($url,$rpc,['Authorization'=>'Bearer invalid-token'])->assertUnauthorized()->assertHeader('WWW-Authenticate',$challenge);
+ }
+
  public function test_oauth_pkce_and_mcp_scope():void {
  $u=User::create(['name'=>'Owner','email'=>'oauth@example.com','password'=>'example-password-123'])->fresh();
  $p=Project::create(['user_id'=>$u->id,'name'=>'Allowed']);Project::create(['user_id'=>$u->id,'name'=>'Denied']);
