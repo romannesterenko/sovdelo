@@ -36,7 +36,11 @@ class DataTransfer {
   foreach($d['tasks'] as $t){if($t['project_uuid']!==null&&!isset($projects[$t['project_uuid']]))$this->fail('Проект задачи отсутствует в файле.');foreach(['checklist','labels','comments','time'] as $key)if(!array_is_list($t[$key]))$this->fail('Ожидается последовательный список '.$key);foreach($t['time'] as $s){if(!array_is_list($s['adjustments']))$this->fail('Некорректный список корректировок.');if(CarbonImmutable::parse($s['ended_at'])->lt(CarbonImmutable::parse($s['started_at'])))$this->fail('Завершение сессии раньше её начала.');}}
   $columns=$d['columns']??array_map(fn($key)=>['key'=>$key,'name'=>['todo'=>'К выполнению','doing'=>'В работе','done'=>'Готово'][$key],'kind'=>$key],['todo','doing','done']);
   $columnMap=array_column($columns,null,'key');
-  foreach($columns as $c){if(!in_array($c['key'],['todo','doing','done'],true)&&!Str::isUuid($c['key']))$this->fail('Некорректный идентификатор столбца.');if(in_array($c['key'],['todo','doing','done'],true)&&$c['kind']!==$c['key'])$this->fail('Тип основного столбца не совпадает.');}
+  $reservedKinds=['todo'=>'todo','doing'=>'doing','done'=>'done','sd-backlog'=>'todo','sd-blocked'=>'doing','sd-review'=>'doing'];
+  foreach($columns as $c){
+   if(!isset($reservedKinds[$c['key']])&&!Str::isUuid($c['key']))$this->fail('Некорректный идентификатор столбца.');
+   if(isset($reservedKinds[$c['key']])&&$c['kind']!==$reservedKinds[$c['key']])$this->fail('Тип системного столбца не совпадает.');
+  }
   foreach(['todo','doing','done'] as $key)if(!isset($columnMap[$key]))$this->fail('В файле отсутствуют основные столбцы.');
   foreach($d['tasks'] as &$t){$t['board_column']=$t['board_column']??$t['status'];if(!isset($columnMap[$t['board_column']])||$columnMap[$t['board_column']]['kind']!==$t['status'])$this->fail('Столбец задачи не соответствует её типу.');}unset($t);$d['columns']=$columns;
   return $d;

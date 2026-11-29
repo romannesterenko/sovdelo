@@ -571,6 +571,26 @@ class WorkspaceTest extends TestCase {
   $d=$this->getJson('/transfer/export')->assertOk()->assertJsonPath('schema_version',2)->json();$this->actingAs($b)->postJson('/transfer/import',$this->transferRequest($d))->assertOk();$this->assertDatabaseHas('board_columns',['user_id'=>$b->id,'key'=>$key,'kind'=>'doing']);$this->assertDatabaseHas('tasks',['user_id'=>$b->id,'board_column'=>$key,'status'=>'doing']);
   $old=$this->transferDocument();$old['tasks'][]=$this->transferTask('Версия 1');$this->postJson('/transfer/import',$this->transferRequest($old))->assertOk();$this->assertDatabaseHas('tasks',['user_id'=>$b->id,'title'=>'Версия 1','board_column'=>'todo']);
  }
+ public function test_transfer_preserves_agent_columns_and_rejects_invalid_reserved_keys():void {
+  $a=$this->account();$b=$this->account('agent-transfer@example.com');$this->actingAs($a);
+  $kinds=['sd-backlog'=>'todo','sd-blocked'=>'doing','sd-review'=>'doing'];
+  foreach($kinds as $key=>$kind){
+   \App\Models\BoardColumn::create(['user_id'=>$a->id,'key'=>$key,'name'=>$key,'kind'=>$kind,'sort_order'=>4096]);
+   $t=Task::create(['user_id'=>$a->id,'title'=>$key]);
+   $this->postJson('/tasks/'.$t->id.'/move',['column'=>$key])->assertOk();
+  }
+  $d=$this->getJson('/transfer/export')->assertOk()->json();
+  $this->actingAs($b)->postJson('/transfer/import',$this->transferRequest($d))->assertOk();
+  foreach($kinds as $key=>$kind){
+   $this->assertDatabaseHas('board_columns',['user_id'=>$b->id,'key'=>$key,'kind'=>$kind]);
+   $this->assertDatabaseHas('tasks',['user_id'=>$b->id,'board_column'=>$key,'status'=>$kind]);
+  }
+  foreach($d['columns'] as $i=>$c)if($c['key']==='sd-backlog'){$index=$i;break;}
+  $bad=$d;$bad['columns'][$index]['kind']='done';
+  $this->postJson('/transfer/preview',$this->transferRequest($bad))->assertUnprocessable();
+  $bad=$d;$bad['columns'][$index]['key']='sd-unknown';
+  $this->postJson('/transfer/preview',$this->transferRequest($bad))->assertUnprocessable();
+ }
  public function test_start_timer_moves_custom_todo_to_default_working_column():void {
   $u=$this->account();$this->actingAs($u);$key=(string)\Illuminate\Support\Str::uuid();\App\Models\BoardColumn::create(['user_id'=>$u->id,'key'=>$key,'name'=>'Ожидание','kind'=>'todo','sort_order'=>4096]);$t=Task::create(['user_id'=>$u->id,'title'=>'Начать']);$this->postJson('/tasks/'.$t->id.'/move',['column'=>$key])->assertOk();$this->postJson('/tasks/'.$t->id.'/timer',['request_key'=>(string)\Illuminate\Support\Str::uuid()])->assertOk();$this->assertDatabaseHas('tasks',['id'=>$t->id,'board_column'=>'doing','status'=>'doing']);
  }
