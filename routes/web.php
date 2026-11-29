@@ -118,3 +118,8 @@ Route::prefix('project-control')->middleware(['auth',\App\Http\Middleware\Ensure
  Route::post('/plan/preview',[\App\Http\Controllers\DevelopmentPlanController::class,'preview']);
  Route::post('/plan/import',[\App\Http\Controllers\DevelopmentPlanController::class,'import'])->middleware('throttle:6,1');
 });
+
+Route::get('/.well-known/oauth-authorization-server',[\App\Http\Controllers\ManagerOAuthController::class,'metadata']);
+Route::get('/.well-known/oauth-protected-resource/api/v1/manager/mcp',[\App\Http\Controllers\ManagerOAuthController::class,'resource']);
+Route::get('/.well-known/oauth-protected-resource',[\App\Http\Controllers\ManagerOAuthController::class,'resource']);
+Route::match(['get','post'],'/manager/oauth/authorize',function(\Illuminate\Http\Request $r){$c=app(\App\Http\Controllers\ManagerOAuthController::class);return $r->isMethod('get')?$c->authorize($r):$c->consent($r);})->middleware([\App\Http\Middleware\EnsureAccountSession::class,'throttle:10,1']);

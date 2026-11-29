@@ -83,3 +83,6 @@ Route::prefix('v1/manager')->withoutMiddleware(EnsureFrontendRequestsAreStateful
  Route::post('/tasks',[$c,'create']);
  Route::patch('/tasks/{task}',[$c,'update'])->whereNumber('task');
 });
+
+Route::post('/v1/manager/oauth/token',[\App\Http\Controllers\ManagerOAuthController::class,'token'])->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)->middleware('throttle:20,1');
+Route::match(['get','post'],'/v1/manager/mcp',[\App\Http\Controllers\Api\ManagerMcpController::class,'handle'])->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)->middleware('throttle:workspace-api');
