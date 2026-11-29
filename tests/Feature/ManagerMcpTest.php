@@ -31,4 +31,23 @@ class ManagerMcpTest extends TestCase {
  $rpc['params']=['name'=>'sovdelo_create','arguments'=>['project_id'=>$p->id,'title'=>'MCP task','reason'=>'Test','request_key'=>(string)\Illuminate\Support\Str::uuid()]];
  $result=$this->postJson('/api/v1/manager/mcp',$rpc,['Authorization'=>'Bearer '.$token])->assertOk()->json('result.content.0.text');$this->assertSame('MCP task',json_decode($result,true)['data']['title']);
  }
+ public function test_project_write_requires_consent_and_grants_only_created_project():void {
+ $u=User::create(['name'=>'Owner','email'=>'project-write@example.com','password'=>'example-password-123'])->fresh();
+ $hidden=Project::create(['user_id'=>$u->id,'name'=>'Hidden']);
+ $issue=function($abilities)use($u){$t=$u->createToken('test',$abilities,now()->addDay());$t->accessToken->auth_version=$u->auth_version;$t->accessToken->save();return $t->plainTextToken;};
+ $read=$issue(['manager:tasks']);$write=$issue(['manager:tasks','manager:projects:write']);
+ $call=function($token,$name,$args){return $this->postJson('/api/v1/manager/mcp',['jsonrpc'=>'2.0','id'=>1,'method'=>'tools/call','params'=>['name'=>'sovdelo_'.$name,'arguments'=>$args]],['Authorization'=>'Bearer '.$token])->assertOk()->json('result');};
+ $args=['name'=>'New project','description'=>'**Markdown**','reason'=>'Test','request_key'=>(string)\Illuminate\Support\Str::uuid()];
+ $this->assertTrue($call($read,'project_create',$args)['isError']);
+ $result=$call($write,'project_create',$args);$p=json_decode($result['content'][0]['text'],true)['data'];
+ $this->assertSame('**Markdown**',$p['description']);
+ $this->assertSame($result,$call($write,'project_create',$args));
+ $this->assertTrue($call($write,'project_create',array_replace($args,['name'=>'Changed']))['isError']);
+ $this->assertTrue($call($write,'project',['project_id'=>$hidden->id])['isError']);
+ $update=['project_id'=>$p['id'],'expected_version'=>$p['version'],'description'=>'Updated','reason'=>'Test','request_key'=>(string)\Illuminate\Support\Str::uuid()];
+ $updated=json_decode($call($write,'project_update',$update)['content'][0]['text'],true)['data'];$this->assertSame('Updated',$updated['description']);
+ $this->assertTrue($call($write,'project_update',array_replace($update,['request_key'=>(string)\Illuminate\Support\Str::uuid()]))['isError']);
+ $task=$call($write,'create',['project_id'=>$p['id'],'title'=>'New task','reason'=>'Test','request_key'=>(string)\Illuminate\Support\Str::uuid()]);
+ $this->assertSame('New task',json_decode($task['content'][0]['text'],true)['data']['title']);
+ }
 }
