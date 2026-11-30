@@ -438,6 +438,26 @@ class AccountStore {
       (SELECT 1 FROM account_attachments a WHERE a.task_local_id=t.local_id AND a.state!='sent')
     ORDER BY t.server_id IS NULL DESC, t.server_id DESC
   ''');
+  Future<List<Map<String, Object?>>> queueOverview() => db.rawQuery("""
+    SELECT 'task' AS source, q.local_id AS task_local_id, q.operation_uuid AS operation_id,
+      q.kind, q.blocked, q.error, q.fields, q.status, t.server_id, t.title AS title,
+      t.server_version, q.sequence AS ordering,
+      EXISTS(SELECT 1 FROM account_queue b WHERE b.local_id=q.local_id AND b.blocked=1) AS dependent
+    FROM account_queue q LEFT JOIN account_tasks t ON t.local_id=q.local_id
+    UNION ALL
+    SELECT 'comment', c.task_local_id, c.local_id, 'comment', c.state='blocked', c.error,
+      NULL, NULL, t.server_id, t.title, t.server_version, 0, 0
+    FROM account_comments c LEFT JOIN account_tasks t ON t.local_id=c.task_local_id WHERE c.state!='sent'
+    UNION ALL
+    SELECT 'attachment', a.task_local_id, a.local_id, 'attachment', a.state='blocked', a.error,
+      NULL, NULL, t.server_id, t.title, t.server_version, 0, 0
+    FROM account_attachments a LEFT JOIN account_tasks t ON t.local_id=a.task_local_id WHERE a.state!='sent'
+    UNION ALL
+    SELECT 'label', NULL, l.local_id, 'label', l.state='blocked', l.error,
+      NULL, NULL, NULL, l.name, NULL, 0, 0 FROM account_labels l WHERE l.state!='sent'
+    ORDER BY blocked DESC, ordering ASC
+  """);
+
   Future<int> pendingCount() async => (await db.rawQuery("SELECT (SELECT COUNT(*) FROM account_queue) + (SELECT COUNT(*) FROM account_comments WHERE state!='sent') + (SELECT COUNT(*) FROM account_labels WHERE state!='sent') + (SELECT COUNT(*) FROM account_attachments WHERE state!='sent') AS n")).single['n'] as int;
 
   Future<String> add(String title, {int? projectId}) async {
@@ -586,6 +606,34 @@ class AccountStore {
     await tx.delete('account_comments', where: "task_local_id=? AND state!='sent'", whereArgs: [localId]);
     await tx.delete('account_queue', where: 'local_id=?', whereArgs: [localId]);
     await tx.update('account_tasks', {'active': 0}, where: 'local_id=?', whereArgs: [localId]);
+  });
+
+  /// Rebase only queued intent, never the entire stale local snapshot.
+  Future<void> keepLocal(String id, Map<String,dynamic> task) => db.transaction((tx) async {
+    final row=(await tx.query('account_tasks',where:'local_id=?',whereArgs:[id])).single;
+    final ops=await tx.query('account_queue',where:'local_id=?',whereArgs:[id],orderBy:'sequence');
+    if(row['server_id']!=task['id'] || task['version'] is! int || task['active']!=true ||
+        ops.isEmpty || ops.first['blocked']!=1 || ops.first['error']!='Задача изменилась на сайте. Нужно выбрать версию.' ||
+        ops.any((op)=>!['edit','status','column'].contains(op['kind']))) {
+      throw StateError('Повторное применение недоступно. Очередь сохранена.');
+    }
+    final values=<String,Object?>{..._details(task),'title':task['title'],'status':task['status'],
+      'server_version':task['version'],'remote_json':jsonEncode(task),'active':1};
+    for(final op in ops){
+      if(op['kind']=='edit'){
+        final fields=Map<String,Object?>.from(jsonDecode(op['fields'] as String) as Map);
+        if(fields.containsKey('label_keys'))fields['labels_json']=jsonEncode(fields.remove('label_keys'));
+        if(fields.containsKey('checklist'))fields['checklist_json']=jsonEncode(fields.remove('checklist'));
+        values.addAll(fields);
+      }else{
+        final column=op['kind']=='status'?op['status']: (jsonDecode(op['fields'] as String) as Map)['column'];
+        final columns=await tx.query('account_columns',where:'key=?',whereArgs:[column]);
+        if(columns.isEmpty)throw StateError('Столбец недоступен. Очередь сохранена.');
+        values.addAll({'board_column':column,'status':columns.single['kind'],'board_order':row['board_order']});
+      }
+      await tx.update('account_queue',{'operation_uuid':operationUuid(),'body':null,'blocked':0,'error':null},where:'sequence=?',whereArgs:[op['sequence']]);
+    }
+    await tx.update('account_tasks',values,where:'local_id=?',whereArgs:[id]);
   });
 
   /// Explicit user choice: discard THIS task's queued edits, take the fresh server record.

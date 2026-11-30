@@ -1,3 +1,4 @@
+import 'conflict_page.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -12,10 +13,8 @@ import 'account_store.dart';
 import 'workspace_worker.dart';
 import 'task_draft.dart';
 import 'task_editor.dart';
-import 'checklists.dart';
 import 'comments_dialog.dart';
 import 'labels_dialog.dart';
-import 'task_labels.dart';
 import 'attachments_dialog.dart';
 import 'attachment_files.dart';
 import 'diagnostics_page.dart';
@@ -30,6 +29,7 @@ import 'column_settings_page.dart';
 import 'task_columns.dart';
 import 'task_presentation.dart';
 import 'task_detail_view.dart';
+import 'sync_queue_page.dart';
 
 class SecureTokenVault implements TokenVault {
   final storage = const FlutterSecureStorage();
@@ -263,30 +263,18 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
       return;
     }
     if (!mounted) return;
-    final accept = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Конфликт изменений'),
-      content: SizedBox(width: 640, child: SingleChildScrollView(child: Text(
-          'НА УСТРОЙСТВЕ\n${local['title']} · ${local['status']}\n'
-          'Столбец: ${TaskColumns.name(columnCatalog,TaskColumns.key(local))}\n'
-          'Проект: ${local['project_id'] ?? 'без проекта'} · срок: ${local['due_date'] ?? 'нет'}\n'
-          'Метки на устройстве: ${TaskLabels.read(local['labels_json']).join(', ')}\n'
-          'Приоритет: ${local['priority']}\n${local['description'] ?? ''}\n'
-          'Чек-лист:\n${Checklists.read(local['checklist_json']).map((i) => '${i['done'] == true ? '✓' : '○'} ${i['text']}').join('\n')}\n\n'
-          'НА САЙТЕ\n${remote['title']} · ${remote['status']}\n'
-          'Столбец: ${TaskColumns.name(columnCatalog,(remote['column']??remote['status']) as String)}\n'
-          'Проект: ${remote['project_id'] ?? 'без проекта'} · срок: ${remote['due_date'] ?? 'нет'}\n'
-          'Метки на сайте: ${(remote['labels'] as List? ?? []).map((l) => l['name']).join(', ')}\n'
-          'Приоритет: ${remote['priority']}\n${remote['description'] ?? ''}\n'
-          'Чек-лист:\n${(remote['checklist'] as List? ?? []).map((i) => '${i['done'] == true ? '✓' : '○'} ${i['text']}').join('\n')}\n\n'
-          'Принять все поля версии сайта и удалить ожидающие правки полей этой задачи? Комментарии и вложения сохранятся.'))),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Оставить конфликт')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Принять сайт')),
-      ],
-    ));
-    if (accept == true) {
-      await store!.acceptServer(local['local_id'] as String, remote);
-      await reload(); message = 'Принята версия сайта.';
+    final accept = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => ConflictPage(
+      local: local, remote: remote, columns: columnCatalog, projects: projectCatalog,
+      canKeep: local['error']=='Задача изменилась на сайте. Нужно выбрать версию.' && remote['active']==true,
+    )));
+    if (accept != null) {
+      if(worker?.running==true)throw StateError('Синхронизация выполняется. Повтори выбор.');
+      final fresh=await api.task(token!,local['server_id'] as int);
+      if(fresh['version']!=remote['version'])throw const DraftConflict('Версия сайта снова изменилась. Открой конфликт заново.');
+      if(accept=='server')await store!.acceptServer(local['local_id'] as String, fresh);
+      if(accept=='local')await store!.keepLocal(local['local_id'] as String, fresh);
+      await reload();
+      await synchronize(manual: true);
     }
   });
 
@@ -540,6 +528,21 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
     if (mounted && confirmed == true && !busy) await signOut();
   }
 
+  Future<void> openSyncQueue() => perform(() async {
+    final current = worker!;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SyncQueuePage(
+      worker: current, onResolve: (id) async {
+        final rows = await current.store.tasks();
+        for (final task in rows) {
+          if (task['local_id'] == id && task['blocked'] == 1) {
+            await resolve(task);
+            break;
+          }
+        }
+      },
+    )));
+  });
+
   Widget settingsView() {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -574,8 +577,8 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
               if (!synced) Padding(padding: const EdgeInsets.only(top: 4), child: Text(message, style: theme.textTheme.bodySmall)),
             ])),
           ])),
-          Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: busy || running ? null : () => perform(() => synchronize(manual: true)),
-            icon: const Icon(Icons.sync), label: const Text('Синхронизировать'))),
+          Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: busy ? null : openSyncQueue,
+            icon: const Icon(Icons.chevron_right), label: const Text('Очередь синхронизации'))),
           ]),
           if (!canWrite) const Padding(padding: EdgeInsets.all(12), child: Text('Токен только на чтение. Для редактирования выйди и войди снова.')),
           heading('Управление'),
