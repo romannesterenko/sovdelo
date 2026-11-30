@@ -10,9 +10,13 @@ use Illuminate\Validation\{Rule,ValidationException};
 
 Route::view('/', 'app');
 Route::get('/crm', function () {
- abort_unless(config('crm.enabled'), 404);
+ abort_unless(app(\App\Services\Crm\Access::class)->enabled(request()->user()), 404);
  return response()->view('crm')->header('Cache-Control', 'private, no-store');
 })->middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class]);
+Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->prefix('crm')->group(function(){
+ Route::get('/settings', [\App\Http\Controllers\Crm\SettingsController::class,'show']);
+ Route::put('/settings', [\App\Http\Controllers\Crm\SettingsController::class,'update']);
+});
 Route::get('/session',fn(Request $r)=>['user'=>$r->user(),'csrf'=>csrf_token()])->middleware(\App\Http\Middleware\EnsureAccountSession::class);
 Route::post('/register',function(Request $r){
  $r->merge(['email'=>strtolower((string)$r->input('email'))]);
