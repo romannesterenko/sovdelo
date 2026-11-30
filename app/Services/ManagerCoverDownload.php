@@ -19,16 +19,10 @@ class ManagerCoverDownload
         if (!$parts || ($parts['scheme'] ?? '') !== 'https' || isset($parts['user'], $parts['pass']) || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment']) || ($parts['port'] ?? 443) !== 443 || preg_match('/[\\x00-\\x20\\x7f\\\\\\\\]/', $url) || !preg_match('/^[a-z0-9.-]+$/D', $host)) {
             $this->fail('Invalid HTTPS download URL.');
         }
-        $allowed = false;
-        foreach (['oaiusercontent.com', 'blob.core.windows.net'] as $suffix) {
-            // Azure is restricted to the known OpenAI file storage account prefix.
-            if ($suffix === 'blob.core.windows.net') {
-                $allowed = $allowed || in_array($host, [
-                    'oaidalleapiprodscus.blob.core.windows.net',
-                    'oaisdmntprnortheu.blob.core.windows.net',
-                ], true);
-            } else {
-                $allowed = $allowed || $host === $suffix || str_ends_with($host, '.'.$suffix);
+        $allowed = $host === 'oaiusercontent.com' || str_ends_with($host, '.oaiusercontent.com');
+        foreach (config('manager_download.azure_hosts', []) as $trusted) {
+            if (is_string($trusted) && preg_match('/^[a-z0-9]{3,24}\.blob\.core\.windows\.net$/D', $trusted) && $host === $trusted) {
+                $allowed = true;
             }
         }
         if (!$allowed) $this->fail('Unsupported file host: '.substr($host, 0, 253).'.');
