@@ -48,8 +48,12 @@ void main(){
     await tester.pumpWidget(MaterialApp(home:TaskDetailView(initial:sample(),projects:const [{'id':7,'name':'Работа'}],labels:const [],
       fullScreen:true,canWrite:true,message:()=> 'Сохранено локально',action:(kind,task,value)async{action=kind;payload=value;return task;})));
     expect(find.text(sample()['title'] as String),findsOneWidget);
-    await tester.tap(find.text('Чек-лист'));await tester.pumpAndSettle();
-    await tester.tap(find.byType(Checkbox));await tester.pumpAndSettle();
+    expect(tester.takeException(),isNull);
+    final checkbox=find.byType(Checkbox);
+    await tester.scrollUntilVisible(checkbox, 150, scrollable:find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first);
+    await tester.ensureVisible(checkbox);await tester.pumpAndSettle();
+    expect(checkbox.hitTestable(),findsOneWidget);
+    await tester.tap(checkbox);await tester.pumpAndSettle();
     expect(action,'checklist');expect((payload as List).single['done'],isFalse);expect(tester.takeException(),isNull);
   });
 }
