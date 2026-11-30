@@ -108,6 +108,28 @@ class ManagerController {
   $task=$this->tasksQuery($r)->findOrFail($id);
   return ApiData::response($task->attachments()->orderBy('id')->get(['id','task_id','name','bytes','mime_type','image_width','image_height','sha256','created_at'])->map(fn($a)=>array_merge($a->toArray(),['is_cover'=>$task->cover_attachment_id===$a->id])));
  }
+ public function taskFileImage(Request $r,int $id): array {
+  abort_if(array_diff(array_keys($r->all()),['attachment_id']),422);
+  $d=$r->validate(['attachment_id'=>'required|integer|min:1']);
+  $task=$this->tasksQuery($r)->findOrFail($id);
+  $a=$task->attachments()->findOrFail($d['attachment_id']);
+  $allowed=['image/png','image/jpeg','image/webp'];
+  abort_unless(in_array($a->mime_type,$allowed,true),415);
+  $limit=5*1024*1024;
+  $disk=\Illuminate\Support\Facades\Storage::disk('local');
+  abort_unless($disk->exists($a->path),404);
+  abort_if($disk->size($a->path)>$limit,413);
+  $stream=$disk->readStream($a->path);
+  abort_unless(is_resource($stream),404);
+  try {$bytes=stream_get_contents($stream,$limit+1);} finally {fclose($stream);}
+  abort_if($bytes===false,500);
+  abort_if(strlen($bytes)>$limit,413);
+  $info=@getimagesizefromstring($bytes);
+  abort_unless($info && ($info['mime']??null)===$a->mime_type && $info[0]<=4096 && $info[1]<=4096,415);
+  abort_unless((new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes)===$a->mime_type,415);
+  if($a->sha256)abort_unless(hash_equals($a->sha256,hash('sha256',$bytes)),409);
+  return ['content'=>[['type'=>'image','data'=>base64_encode($bytes),'mimeType'=>$a->mime_type]]];
+ }
  public function taskFileUpload(Request $r,int $id){return $this->taskFileMutation($r,$id,true);}
  public function taskFileCover(Request $r,int $id){return $this->taskFileMutation($r,$id,false);}
  private function taskFileMutation(Request $r,int $id,bool $upload){
