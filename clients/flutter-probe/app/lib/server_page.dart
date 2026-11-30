@@ -530,17 +530,75 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
       trailing:IconButton(tooltip:'О проекте',onPressed:busy?null:()=>openProject(project),icon:const Icon(Icons.info_outline)),onTap:()=>changeFilters((){navigation=0;projectFilter=project['id'] as int;statusFilter=labelFilter=searchQuery='';queuedOnly=false;highPriority=false;search.clear();}))),
   ]);
 
-  Widget settingsView()=>ListView(padding:const EdgeInsets.all(20),children:[
-    Text('Настройки',style:Theme.of(context).textTheme.headlineSmall),const SizedBox(height:20),
-    ListTile(leading:const Icon(Icons.account_circle_outlined),title:Text(profile?['name']?.toString()??'Аккаунт'),subtitle:Text(profile?['email']?.toString()??'')),
-    ListTile(leading:const Icon(Icons.cloud_outlined),title:Text('Ожидает отправки: $pending'),subtitle:Text(message)),
-    if(!canWrite)const Padding(padding:EdgeInsets.all(12),child:Text('Токен только на чтение. Для редактирования выйди и войди снова.')),
-    ListTile(leading:const Icon(Icons.archive_outlined),title:const Text('Архив и корзина'),onTap:busy?null:lifecycle),
-    ListTile(leading:const Icon(Icons.label_outline),title:const Text('Метки'),trailing:const Icon(Icons.chevron_right),onTap:busy?null:openLabels),
-    ListTile(leading:const Icon(Icons.build_outlined),title:const Text('Диагностика и тестовые задачи'),subtitle:const Text('Проверка хранилища и уведомлений'),
-      onTap:busy?null:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const DiagnosticsPage()))),
-    ListTile(leading:const Icon(Icons.logout),title:const Text('Выйти из аккаунта'),subtitle:const Text('Локальная очередь останется сохранённой'),onTap:busy?null:signOut),
-  ]);
+  Future<void> confirmSettingsSignOut() async {
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Выйти из аккаунта?'),
+      content: const Text('Локальная очередь останется сохранённой для этого аккаунта.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Отмена')),
+        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Выйти'))],
+    ));
+    if (mounted && confirmed == true && !busy) await signOut();
+  }
+
+  Widget settingsView() {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final running = worker?.running == true;
+    final synced = !running && pending == 0 && message == 'Всё сохранено и синхронизировано.';
+    Widget group(List<Widget> children) => Card(
+      margin: EdgeInsets.zero, elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: colors.outlineVariant)),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: children),
+    );
+    Widget heading(String text) => Padding(padding: const EdgeInsets.only(top: 18, bottom: 8, left: 4),
+      child: Text(text, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)));
+    Widget separator() => const Divider(height: 1, indent: 52);
+    return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+      Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Настройки', style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            leading: CircleAvatar(backgroundColor: colors.secondaryContainer, child: Icon(Icons.person_outline, color: colors.onSecondaryContainer)),
+            title: Text(profile?['name']?.toString() ?? 'Аккаунт', style: theme.textTheme.titleMedium),
+            subtitle: Text(profile?['email']?.toString() ?? '')),
+          const SizedBox(height: 8),
+          group([Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            CircleAvatar(backgroundColor: synced ? colors.primary : colors.secondaryContainer,
+              foregroundColor: synced ? colors.onPrimary : colors.onSecondaryContainer,
+              child: running ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(synced ? Icons.check : Icons.cloud_outlined)),
+            const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(synced ? 'Всё синхронизировано' : running ? 'Синхронизация' : pending > 0 ? 'Есть ожидающие изменения' : 'Состояние синхронизации', style: theme.textTheme.titleMedium),
+              Text('В очереди: $pending', style: theme.textTheme.bodySmall),
+              if (!synced) Padding(padding: const EdgeInsets.only(top: 4), child: Text(message, style: theme.textTheme.bodySmall)),
+            ])),
+          ])),
+          Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: busy || running ? null : () => perform(() => synchronize(manual: true)),
+            icon: const Icon(Icons.sync), label: const Text('Синхронизировать'))),
+          ]),
+          if (!canWrite) const Padding(padding: EdgeInsets.all(12), child: Text('Токен только на чтение. Для редактирования выйди и войди снова.')),
+          heading('Управление'),
+          group([
+            ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('Архив и корзина'), trailing: const Icon(Icons.chevron_right), onTap: busy ? null : lifecycle),
+            separator(),
+            ListTile(leading: const Icon(Icons.label_outline), title: const Text('Метки'), trailing: const Icon(Icons.chevron_right), onTap: busy ? null : openLabels),
+          ]),
+          heading('Приложение'),
+          group([
+            ListTile(leading: const Icon(Icons.build_outlined), title: const Text('Диагностика'), subtitle: const Text('Проверка хранилища и уведомлений'), trailing: const Icon(Icons.chevron_right),
+              onTap: busy ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DiagnosticsPage()))),
+            separator(),
+            ListTile(leading: const Icon(Icons.info_outline), title: const Text('О приложении'), trailing: const Icon(Icons.chevron_right),
+              onTap: () => showAboutDialog(context: context, applicationName: 'СовДело', applicationIcon: const BrandMark(size: 40))),
+          ]),
+          const SizedBox(height: 20),
+          OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: colors.error, side: BorderSide(color: colors.error), padding: const EdgeInsets.symmetric(vertical: 14)),
+            onPressed: busy ? null : confirmSettingsSignOut, icon: const Icon(Icons.logout), label: const Text('Выйти из аккаунта')),
+        ],
+      ))),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context)=>PopScope(canPop:!busy,child:LayoutBuilder(builder:(context,constraints){
@@ -555,7 +613,7 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
         ],
       ))),
     );
-    if(authenticated)content=Column(children:[syncStatus(),Expanded(child:content)]);
+    if(authenticated&&navigation!=2)content=Column(children:[syncStatus(),Expanded(child:content)]);
     return Scaffold(
       appBar:AppBar(title:const Row(mainAxisSize:MainAxisSize.min,children:[BrandMark(),SizedBox(width:8),Text('СовДело')]),actions:[
         if(token!=null&&projectFilter>0)IconButton(tooltip:'О проекте',onPressed:busy?null:(){final rows=projectCatalog.where((p)=>p['id']==projectFilter);if(rows.isNotEmpty)openProject(rows.first);},icon:const Icon(Icons.info_outline)),
