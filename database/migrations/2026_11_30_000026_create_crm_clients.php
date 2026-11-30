@@ -1,0 +1,11 @@
+<?php
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+return new class extends Migration {
+ public function up(): void { Schema::create('crm_clients',function(Blueprint $t){
+  $t->id(); $t->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+  $t->string('name',160); $t->string('type',20); $t->string('phone',80)->nullable(); $t->string('email',254)->nullable(); $t->text('notes')->nullable(); $t->unsignedInteger('version')->default(1); $t->timestamp('archived_at')->nullable(); $t->timestamps(); $t->index(['user_id','archived_at','id']);
+ }); }
+ public function down(): void { Schema::dropIfExists('crm_clients'); }
+};

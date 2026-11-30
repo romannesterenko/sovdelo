@@ -14,6 +14,12 @@ Route::get('/crm', function () {
  return response()->view('crm')->header('Cache-Control', 'private, no-store');
 })->middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class]);
 Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->prefix('crm')->group(function(){
+ Route::get('/clients', [\App\Http\Controllers\Crm\ClientsController::class,'index']);
+ Route::get('/clients/create', [\App\Http\Controllers\Crm\ClientsController::class,'create']);
+ Route::post('/clients', [\App\Http\Controllers\Crm\ClientsController::class,'store']);
+ Route::get('/clients/{id}', [\App\Http\Controllers\Crm\ClientsController::class,'show'])->whereNumber('id');
+ Route::put('/clients/{id}', [\App\Http\Controllers\Crm\ClientsController::class,'update'])->whereNumber('id');
+ Route::put('/clients/{id}/archive', [\App\Http\Controllers\Crm\ClientsController::class,'archive'])->whereNumber('id');
  Route::get('/preferences', [\App\Http\Controllers\Crm\SettingsController::class,'page']);
  Route::get('/settings', [\App\Http\Controllers\Crm\SettingsController::class,'show']);
  Route::put('/settings', [\App\Http\Controllers\Crm\SettingsController::class,'update']);
