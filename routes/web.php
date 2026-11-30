@@ -11,7 +11,8 @@ use Illuminate\Validation\{Rule,ValidationException};
 Route::view('/', 'app');
 Route::get('/crm', function () {
  abort_unless(app(\App\Services\Crm\Access::class)->enabled(request()->user()), 404);
- return response()->view('crm')->header('Cache-Control', 'private, no-store');
+  $clientCount = \Illuminate\Support\Facades\DB::table('crm_clients')->where('user_id', request()->user()->id)->whereNull('archived_at')->count();
+ return response()->view('crm', compact('clientCount'))->header('Cache-Control', 'private, no-store');
 })->middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class]);
 Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->prefix('crm')->group(function(){
  Route::get('/clients', [\App\Http\Controllers\Crm\ClientsController::class,'index']);
