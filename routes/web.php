@@ -9,6 +9,10 @@ use Illuminate\Support\Facades\{Auth,Route};
 use Illuminate\Validation\{Rule,ValidationException};
 
 Route::view('/', 'app');
+Route::get('/crm', function () {
+ abort_unless(config('crm.enabled'), 404);
+ return response()->view('crm')->header('Cache-Control', 'private, no-store');
+})->middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class]);
 Route::get('/session',fn(Request $r)=>['user'=>$r->user(),'csrf'=>csrf_token()])->middleware(\App\Http\Middleware\EnsureAccountSession::class);
 Route::post('/register',function(Request $r){
  $r->merge(['email'=>strtolower((string)$r->input('email'))]);
