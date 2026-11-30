@@ -104,6 +104,49 @@ class ManagerController {
    return ApiData::response($after);
   },1);}catch(\Throwable $e){if($path)$disk->delete($path);throw $e;}
  }
+ public function taskFiles(Request $r,int $id){
+  $task=$this->tasksQuery($r)->findOrFail($id);
+  return ApiData::response($task->attachments()->orderBy('id')->get(['id','task_id','name','bytes','mime_type','image_width','image_height','sha256','created_at'])->map(fn($a)=>array_merge($a->toArray(),['is_cover'=>$task->cover_attachment_id===$a->id])));
+ }
+ public function taskFileUpload(Request $r,int $id){return $this->taskFileMutation($r,$id,true);}
+ public function taskFileCover(Request $r,int $id){return $this->taskFileMutation($r,$id,false);}
+ private function taskFileMutation(Request $r,int $id,bool $upload){
+  $token=$this->token($r);$uid=$r->user()->id;$this->tasksQuery($r)->findOrFail($id);
+  $rules=['expected_version'=>'required|integer|min:1','reason'=>'required|string|max:500','request_key'=>'required|uuid'];
+  $rules+=$upload?['image_file'=>'required|array:download_url,file_id,mime_type,file_name','image_file.download_url'=>'required|string|max:8192','image_file.file_id'=>'required|string|max:256','image_file.mime_type'=>'sometimes|string|max:128','image_file.file_name'=>'sometimes|string|max:512']:['attachment_id'=>'required|integer|min:1'];
+  abort_if(array_diff(array_keys($r->all()),array_keys($rules)),422);
+  $d=$r->validate($rules);$bytes=null;$mime=null;$name=null;$sha=null;
+  if($upload){
+   $bytes=app(\App\Services\ManagerCoverDownload::class)->fetch($d['image_file']['download_url']);
+   abort_if(strlen($bytes)>5*1024*1024,422);
+   $info=@getimagesizefromstring($bytes);$mime=$info['mime']??null;$ext=['image/png'=>'png','image/jpeg'=>'jpg','image/webp'=>'webp'];
+   abort_unless(isset($ext[$mime])&&$info[0]>0&&$info[1]>0&&$info[0]<=4096&&$info[1]<=4096&&(new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes)===$mime,422);
+   $base=pathinfo(str_replace('\\','/',$d['image_file']['file_name']??'mcp-image'),PATHINFO_FILENAME);
+   $name=mb_substr(preg_replace('/[\x00-\x1f\x7f]/u','_', $base)?:'mcp-image',0,220).'.'.$ext[$mime];$sha=hash('sha256',$bytes);
+  }
+  $hash=hash('sha256',json_encode([$upload?'task-file-upload':'task-file-cover',$id,(int)$d['expected_version'],$d['reason'],$name,$sha,$d['attachment_id']??null],JSON_THROW_ON_ERROR));
+  $disk=\Illuminate\Support\Facades\Storage::disk('local');$path=null;
+  try{return DB::transaction(function()use($r,$id,$upload,$token,$uid,$d,$bytes,$name,$sha,$hash,$disk,&$path){
+   User::whereKey($uid)->lockForUpdate()->firstOrFail();
+   $fresh=PersonalAccessToken::whereKey($token->id)->lockForUpdate()->firstOrFail();abort_unless(hash_equals($fresh->token,$token->token),401);$r->user()->withAccessToken($fresh);$this->token($r);
+   $task=$this->tasksQuery($r)->lockForUpdate()->findOrFail($id);
+   $old=DB::table('manager_changes')->where('token_id',$fresh->id)->where('request_key',$d['request_key'])->first();
+   if($old){abort_unless(hash_equals($old->fingerprint,$hash),409);return ApiData::response(json_decode($old->result,true,512,JSON_THROW_ON_ERROR));}
+   abort_unless($task->version===(int)$d['expected_version'],409);$before=ApiData::task($task);$covers=app(\App\Services\TaskCovers::class);
+   if($upload){
+    abort_if($task->attachments()->count()>=50,422);
+    $total=\App\Models\ProjectAttachment::whereIn('project_id',Project::where('user_id',$uid)->select('id'))->sum('bytes')+\App\Models\TaskAttachment::whereIn('task_id',Task::withTrashed()->where('user_id',$uid)->select('id'))->sum('bytes');
+    abort_if($total+strlen($bytes)>250*1024*1024,422);
+    $path='task-files/'.$uid.'/'.(string)\Illuminate\Support\Str::uuid().'.'.pathinfo($name,PATHINFO_EXTENSION);
+    if(!$disk->put($path,$bytes))throw new \RuntimeException('File storage failed');
+    $a=new \App\Models\TaskAttachment(['task_id'=>$id,'name'=>$name,'path'=>$path,'bytes'=>strlen($bytes)]);$a->client_uuid=(string)\Illuminate\Support\Str::uuid();$a->sha256=$sha;$a->save();$covers->uploaded($task,$a);
+    if($task->version===(int)$d['expected_version']){$task->version++;$task->saveQuietly();}
+   }else{$task=$covers->choose($task,(int)$d['attachment_id']);$a=$task->attachments()->findOrFail($d['attachment_id']);}
+   $after=ApiData::task($task->fresh());$after['attachment']=$a->fresh()->toArray();
+   DB::table('manager_changes')->insert(['user_id'=>$uid,'token_id'=>$fresh->id,'project_id'=>$task->project_id,'task_id'=>$id,'request_key'=>$d['request_key'],'fingerprint'=>$hash,'reason'=>$d['reason'],'before'=>json_encode($before,JSON_THROW_ON_ERROR),'result'=>json_encode($after,JSON_THROW_ON_ERROR),'created_at'=>now()]);
+   return ApiData::response($after);
+  },1);}catch(\Throwable $e){if($path)$disk->delete($path);throw $e;}
+ }
  public function columns(Request $r){$this->token($r);return ApiData::response(app(BoardColumns::class)->all($r->user()->id)->map(fn($c)=>['key'=>$c->key,'name'=>$c->name,'kind'=>$c->kind]));}
  public function tasks(Request $r){$q=$this->tasksQuery($r);$d=$r->validate(['project_id'=>'sometimes|integer|min:1','status'=>['sometimes',Rule::in(['todo','doing','done'])]]);if(isset($d['project_id'])){$this->projectsQuery($r)->findOrFail($d['project_id']);$q->where('project_id',$d['project_id']);}if(isset($d['status']))$q->where('status',$d['status']);return ApiData::page($q->orderBy('id')->paginate($this->per($r),["*"],"page",(int)$r->input("page",1)),[ApiData::class,'task']);}
  public function show(Request $r,int $task){return ApiData::response(ApiData::task($this->tasksQuery($r)->findOrFail($task)));}
