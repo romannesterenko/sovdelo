@@ -4,8 +4,8 @@ import Icon from './Icon.vue';
 import ProjectControl from './ProjectControl.vue';
 type Account={name:string;email:string;timezone?:string;theme?:string};
 type Device={id:string;current:boolean;ip:string|null;agent:string;last_activity:number};
-const props=defineProps<{user:Account;csrf:string;disabled:boolean}>();
-const emit=defineEmits<{updated:[{user:Account;csrf?:string}];working:[boolean]}>();
+const props=defineProps<{user:Account;csrf:string;disabled:boolean;crmAvailable?:boolean}>();
+const emit=defineEmits<{updated:[{user:Account;csrf?:string}];working:[boolean];crmSettings:[]}>();
 const opened=ref(false),busy=ref(false),error=ref(''),success=ref(''),confirmClose=ref(false),token=ref(props.csrf),name=ref(''),timezone=ref('Europe/Moscow'),theme=ref('dark'),zones=ref<string[]>([]),baseline=ref('');
 type Manager={id:number;name:string;projects:{id:number;name:string}[];project_write:boolean;created_at:string;last_used_at:string|null;expires_at:string|null;refresh_expires_at:string|null;refresh_valid:boolean;access_valid:boolean};
 type ManagerChange={id:number;token_id:number;project_id:number;task_id:number|null;kind:string;reason:string;created_at:string};
@@ -51,6 +51,7 @@ function key(e:KeyboardEvent){if(e.key==='Escape'){e.stopPropagation();if(manage
  <fieldset :disabled="busy||confirmClose">
  <div v-show="!managerView">
  <form @submit.prevent="saveProfile"><label>Имя<input v-model="name" required maxlength="120" autocomplete="name"></label><label>Часовой пояс<select v-model="timezone"><option v-if="!zones.length" :value="timezone">{{timezone}}</option><option v-for="zone in zones" :key="zone" :value="zone">{{zone}}</option></select></label><label>Тема<select v-model="theme"><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system">Как в системе</option></select></label><button class="primary">Сохранить профиль</button></form>
+ <button v-if="crmAvailable" type="button" :disabled="busy||snapshot()!==baseline" @click="emit('crmSettings')">Настройки CRM →</button>
  <details><summary>Изменить пароль</summary><form @submit.prevent="changePassword"><label>Текущий пароль<input v-model="current" type="password" required maxlength="128" autocomplete="current-password"></label><label>Новый пароль<input v-model="password" type="password" required minlength="10" maxlength="128" autocomplete="new-password"></label><label>Повтори новый пароль<input v-model="confirmation" type="password" required minlength="10" maxlength="128" autocomplete="new-password"></label><p class="muted">Минимум 10 символов. После смены пароля остальные сессии завершатся. Текущий браузер останется в аккаунте.</p><button class="primary">Изменить пароль</button></form></details>
  <details><summary>Активные сессии · {{devices.length}}</summary><p class="muted">Список браузеров с недавней активностью. Время показано в часовом поясе аккаунта.</p><p v-if="!supported" class="muted">Список устройств недоступен при текущем способе хранения сессий.</p><button v-if="supported" type="button" @click="run(loadDevices)">Обновить список</button>
  <article v-for="d in devices" :key="d.id" class="device-row"><strong>{{d.current?'Текущий браузер':'Другой браузер'}}</strong><p>{{d.agent||'Браузер не определён'}}</p><small>{{d.ip||'IP не указан'}} · {{date(d.last_activity)}}</small><button v-if="!d.current" type="button" @click="target=d;devicePassword=''">Завершить сессию</button></article>

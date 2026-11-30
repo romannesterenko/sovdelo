@@ -36,4 +36,26 @@ class CrmFoundationTest extends TestCase {
   $this->assertDatabaseCount('crm_settings',0);
   $this->assertDatabaseCount('crm_audit_events',0);
  }
+ public function test_preferences_page_and_profile_fields_are_private(): void {
+  config(['crm.enabled'=>true]);
+  $a=$this->account('crm-d'); $b=$this->account('crm-e');
+  $this->actingAs($a)->get('/crm/preferences')->assertOk()->assertSee('Настройки CRM');
+  $data=['enabled'=>false,'company_name'=>'Company A','currency'=>'EUR','timezone'=>'Europe/Paris'];
+  $this->putJson('/crm/settings',$data)->assertOk()->assertJson($data);
+  $this->putJson('/crm/settings',$data)->assertOk();
+  $this->assertDatabaseCount('crm_audit_events',4);
+  $this->get('/crm')->assertNotFound();
+  $this->get('/crm/preferences')->assertOk();
+  $this->actingAs($b)->getJson('/crm/settings')->assertOk()->assertJson(['enabled'=>true,'company_name'=>'','currency'=>'RUB']);
+  $this->actingAs($a)->put('/crm/settings',['enabled'=>true])->assertRedirect('/crm/preferences');
+  $this->get('/crm')->assertOk();
+  $this->getJson('/crm/settings')->assertJson(['company_name'=>'Company A']);
+ }
+ public function test_invalid_preferences_do_not_write(): void {
+  config(['crm.enabled'=>true]);
+  $this->actingAs($this->account('crm-f'))->putJson('/crm/settings',['enabled'=>true,'currency'=>'BAD','timezone'=>'Invalid/Zone'])->assertUnprocessable();
+  $this->assertDatabaseCount('crm_settings',0);
+  config(['crm.enabled'=>false]);
+  $this->get('/crm/preferences')->assertNotFound();
+ }
 }
