@@ -124,6 +124,8 @@ class AccountStore {
     }
   }
   Future<List<Map<String,Object?>>> columns()=>db.query('account_columns',orderBy:'sort_order,key');
+  Future<bool> coverView() async {final rows=await db.query('account_view_preferences',where:'key=?',whereArgs:['covers']);return rows.isEmpty||rows.single['value']=='1';}
+  Future<void> saveCoverView(bool value) async {await db.insert('account_view_preferences',{'key':'covers','value':value?'1':'0'},conflictAlgorithm:ConflictAlgorithm.replace);}
   Future<bool> boardView() async {final rows=await db.query('account_view_preferences',where:'key=?',whereArgs:['board']);return rows.isEmpty||rows.single['value']=='1';}
   Future<void> saveBoardView(bool value) async {await db.insert('account_view_preferences',{'key':'board','value':value?'1':'0'},conflictAlgorithm:ConflictAlgorithm.replace);}
   Future<void> moveColumn(String id,String column,{Map<String,Object?>? baseline}) async {

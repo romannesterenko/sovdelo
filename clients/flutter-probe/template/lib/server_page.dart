@@ -82,6 +82,8 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
   bool queuedOnly=false,highPriority=false;
   List<Map<String,Object?>> projectCatalog=[],columnCatalog=[];
   bool boardMode=true;
+  bool filtersExpanded=false;
+  bool showCovers=true;
   String selectedBoardColumn='todo';
   final search=TextEditingController();
   bool get canWrite => profile?['access'] == 'write'&&worker?.requiresLogin!=true&&worker?.closing!=true;
@@ -105,6 +107,7 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
         p.join(directory.path, 'production-account-$id-v1.sqlite3'));
     await AttachmentFiles(store!).cleanOrphans();
     boardMode=await store!.boardView();
+    showCovers=await store!.coverView();
     await restoreFilters();
     final accountToken=token!;
     worker=WorkspaceWorker(store:store!,api:api,token:accountToken,profile:profile!,
@@ -227,6 +230,11 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
       ]))));
     if(key!=null)await _saveColumn(task,key);
   });
+  Future<void> changeCovers() async {
+    final next=!showCovers;
+    setState(()=>showCovers=next);
+    try{await store?.saveCoverView(next);}catch(error){await handleError(error);if(mounted)setState(()=>showCovers=!next);}
+  }
   Future<void> changeView(bool board) async {
     setState(()=>boardMode=board);
     try{await store?.saveBoardView(board);}catch(error){await handleError(error);if(mounted)setState((){});}
@@ -471,9 +479,16 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
             if(labelFilter.isNotEmpty&&!labelCatalog.any((l)=>l['local_id']==labelFilter))DropdownMenuItem(value:labelFilter,child:const Text('Недоступная метка'))],
           onChanged:(value){if(value!=null)changeFilters(()=>labelFilter=value);})),
       ])),
-      Padding(padding:const EdgeInsets.symmetric(horizontal:20,vertical:4),child:Text('Задач: ${visible.length}',style:Theme.of(context).textTheme.labelMedium)),
       ]);
-    final list=CustomScrollView(slivers:[SliverToBoxAdapter(child:header),
+    final filterPanel=Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      ListTile(dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:16),
+        title:const Text('Поиск и фильтры'),
+        subtitle:Text('Найдено: ${visible.length} · фильтров: ${[searchQuery.trim().isNotEmpty,projectFilter!=-1,statusFilter.isNotEmpty,labelFilter.isNotEmpty,queuedOnly,highPriority].where((value)=>value).length}',maxLines:1,overflow:TextOverflow.ellipsis),
+        trailing:Icon(filtersExpanded?Icons.expand_less:Icons.expand_more),
+        onTap:(){if(filtersExpanded)FocusScope.of(context).unfocus();setState(()=>filtersExpanded=!filtersExpanded);}),
+      if(filtersExpanded)header,
+    ]);
+    final list=CustomScrollView(slivers:[SliverToBoxAdapter(child:filterPanel),
       if(visible.isEmpty)SliverFillRemaining(hasScrollBody:false,child:Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
         const Icon(Icons.task_alt,size:48),const SizedBox(height:12),const Text('Здесь пока пусто'),
         const SizedBox(height:8),const Text('Добавь задачу или измени фильтры',textAlign:TextAlign.center),
@@ -481,7 +496,7 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
       ]))))
       else SliverPadding(padding:const EdgeInsets.fromLTRB(16,4,16,100),sliver:SliverList(delegate:SliverChildBuilderDelegate((context,index){
         final task=visible[index];final project=projectCatalog.where((p)=>p['id']==task['project_id']);
-        return TaskTile(key:ValueKey(task['local_id']),task:task,labels:labelCatalog,token:token,projectName:projectFilter>0||project.isEmpty?null:project.first['name'] as String,columnName:TaskColumns.name(columnCatalog,TaskColumns.key(task)),
+        return TaskTile(key:ValueKey(task['local_id']),task:task,labels:labelCatalog,token:token,showCover:showCovers,projectName:projectFilter>0||project.isEmpty?null:project.first['name'] as String,columnName:TaskColumns.name(columnCatalog,TaskColumns.key(task)),
           onMove:null,
           onOpen:busy?null:()=>openTask(task),onToggle:null);
       },childCount:visible.length))),
@@ -490,15 +505,15 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
       Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
         Expanded(child:Text('Задачи · ${visible.length}',style:Theme.of(context).textTheme.titleMedium)),
         if(canWrite)IconButton(tooltip:'Настроить столбцы',onPressed:busy?null:()=>perform(()async{await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ColumnSettingsPage(api:api,token:token!)));await synchronize(manual:true);}),icon:const Icon(Icons.view_column_outlined)),
+        IconButton(tooltip:showCovers?'Скрыть обложки':'Показать обложки',isSelected:showCovers,onPressed:busy?null:changeCovers,icon:Icon(showCovers?Icons.image_outlined:Icons.hide_image_outlined)),
         IconButton(tooltip:'Список',isSelected:!boardMode,onPressed:()=>changeView(false),icon:const Icon(Icons.view_list_outlined)),
         IconButton(tooltip:'Доска',isSelected:boardMode,onPressed:()=>changeView(true),icon:const Icon(Icons.view_kanban_outlined)),
       ])),
       Expanded(child:boardMode?LayoutBuilder(builder:(context,constraints)=>Column(children:[
         ConstrainedBox(constraints:BoxConstraints(maxHeight:constraints.maxHeight*.45),child:SingleChildScrollView(child:
-          ExpansionTile(key:const PageStorageKey('board-filters'),title:const Text('Поиск и фильтры'),
-            subtitle:Text('Найдено: ${visible.length} · фильтров: ${[searchQuery.trim().isNotEmpty,projectFilter!=-1,statusFilter.isNotEmpty,labelFilter.isNotEmpty,queuedOnly,highPriority].where((value)=>value).length}',maxLines:1,overflow:TextOverflow.ellipsis),children:[header]))),
+          filterPanel)),
         Expanded(child:TaskBoard(initialColumn:selectedBoardColumn,onColumnChanged:(key)=>selectedBoardColumn=key,tasks:visible,columns:columnCatalog,projects:projectCatalog,labels:labelCatalog,
-          token:token,showProjects:projectFilter<=0,onAdd:(key){selectedBoardColumn=key;addTask();},canWrite:!busy&&canWrite,onOpen:(task){if(!busy)openTask(task);},onChooseMove:(task){if(!busy)chooseColumn(task);},
+          token:token,showCover:showCovers,showProjects:projectFilter<=0,onAdd:(key){selectedBoardColumn=key;addTask();},canWrite:!busy&&canWrite,onOpen:(task){if(!busy)openTask(task);},onChooseMove:(task){if(!busy)chooseColumn(task);},
           onToggle:(task){if(!busy)editStatus(task,task['status']=='done'?'todo':'done');},
           onMove:(task,key){if(!busy)moveToColumn(task,key);})),
       ])):list),
@@ -554,7 +569,7 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
       ]),
       bottomNavigationBar:authenticated&&!wide?NavigationBar(selectedIndex:navigation,onDestinationSelected:(value)=>setState(()=>navigation=value),
         destinations:const [NavigationDestination(icon:Icon(Icons.task_alt),label:'Задачи'),NavigationDestination(icon:Icon(Icons.folder_outlined),label:'Проекты'),NavigationDestination(icon:Icon(Icons.settings_outlined),label:'Настройки')]):null,
-      floatingActionButton:authenticated&&navigation==0&&canWrite?FloatingActionButton(tooltip:'Новая задача',onPressed:busy?null:addTask,child:const Icon(Icons.add)):null,
+      floatingActionButton:authenticated&&navigation==0&&canWrite&&!boardMode?FloatingActionButton(tooltip:'Новая задача',onPressed:busy?null:addTask,child:const Icon(Icons.add)):null,
     );
   }));
 }

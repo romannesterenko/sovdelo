@@ -11,6 +11,7 @@ class BoardDrag {
 class TaskBoard extends StatefulWidget {
   final List<Map<String,Object?>> tasks,columns,projects,labels;
   final bool canWrite;
+  final bool showCover;
   final String? token;final bool showProjects;final ValueChanged<String>? onAdd;
   final String? initialColumn;
   final ValueChanged<String>? onColumnChanged;
@@ -18,7 +19,7 @@ class TaskBoard extends StatefulWidget {
   final void Function(Map<String,Object?>) onOpen,onChooseMove;
   final void Function(Map<String,Object?>,String) onMove;
   const TaskBoard({super.key,required this.tasks,required this.columns,required this.projects,required this.labels,
-    required this.canWrite,this.token,this.showProjects=true,this.onAdd,this.initialColumn,this.onColumnChanged,this.onToggle,required this.onOpen,required this.onChooseMove,required this.onMove});
+    required this.canWrite,this.showCover=true,this.token,this.showProjects=true,this.onAdd,this.initialColumn,this.onColumnChanged,this.onToggle,required this.onOpen,required this.onChooseMove,required this.onMove});
   @override
   State<TaskBoard> createState()=>_TaskBoardState();
 }
@@ -67,15 +68,15 @@ class _TaskBoardState extends State<TaskBoard> {
               decoration:BoxDecoration(color:candidates.isEmpty?Theme.of(context).colorScheme.surfaceContainerLow:Theme.of(context).colorScheme.primaryContainer,
                 borderRadius:BorderRadius.circular(18),border:Border.all(color:candidates.isEmpty?Theme.of(context).dividerColor:Theme.of(context).colorScheme.primary)),
               child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-                Padding(padding:const EdgeInsets.all(16),child:Row(children:[Expanded(child:Text(column['name'] as String,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleMedium)),
+                Padding(padding:const EdgeInsets.all(10),child:Row(children:[Expanded(child:Text(column['name'] as String,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleMedium)),
                   const SizedBox(width:8),Text('${rows.length}') ])),
                 if(column['unavailable']==true)const Padding(padding:EdgeInsets.fromLTRB(12,0,12,8),child:Text('Столбец отсутствует в сохранённом каталоге. Задачи можно перенести в доступный.')),
                 Expanded(child:rows.isEmpty?const Center(child:Padding(padding:EdgeInsets.all(20),child:Text('Пока нет задач',textAlign:TextAlign.center))):
-                  ListView.builder(key:PageStorageKey('board-list-$key'),padding:const EdgeInsets.fromLTRB(8,0,8,84),itemCount:rows.length,itemBuilder:(context,j){
+                  ListView.builder(key:PageStorageKey('board-list-$key'),padding:const EdgeInsets.fromLTRB(8,0,8,12),itemCount:rows.length,itemBuilder:(context,j){
                     final task=rows[j],project=widget.projects.where((p)=>p['id']==task['project_id']);
                     final writable=widget.canWrite&&task['blocked']!=1&&task['active']!=0;
                     final tile=TaskTile(key:ValueKey('board-card-${task['local_id']}'),task:task,labels:widget.labels,
-                      token:widget.token,projectName:!widget.showProjects||project.isEmpty?null:project.first['name'] as String,columnName:column['name'] as String,
+                      token:widget.token,showCover:widget.showCover,showStatus:false,projectName:!widget.showProjects||project.isEmpty?null:project.first['name'] as String,columnName:column['name'] as String,
                       onOpen:()=>widget.onOpen(task),onToggle:null,onMove:null);
                     if(!writable)return tile;
                     return LongPressDraggable<BoardDrag>(data:BoardDrag(task),maxSimultaneousDrags:1,
@@ -87,7 +88,6 @@ class _TaskBoardState extends State<TaskBoard> {
               ])),
           ));
         })),
-      const Padding(padding:EdgeInsets.fromLTRB(16,0,16,6),child:Text('Перенос: удержи карточку и отпусти на вкладке столбца · либо из задачи',textAlign:TextAlign.center,style:TextStyle(fontSize:11))),
     ]);
   }
 }
