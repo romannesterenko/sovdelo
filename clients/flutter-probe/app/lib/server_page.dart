@@ -515,6 +515,7 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
         Expanded(child:TaskBoard(initialColumn:selectedBoardColumn,onColumnChanged:(key)=>selectedBoardColumn=key,tasks:visible,columns:columnCatalog,projects:projectCatalog,labels:labelCatalog,
           token:token,showCover:showCovers,showProjects:projectFilter<=0,onAdd:(key){selectedBoardColumn=key;addTask();},canWrite:!busy&&canWrite,onOpen:(task){if(!busy)openTask(task);},onChooseMove:(task){if(!busy)chooseColumn(task);},
           onToggle:(task){if(!busy)editStatus(task,task['status']=='done'?'todo':'done');},
+          onReorder:(task,key,before){if(!busy)perform(() async {await store!.moveColumn(task['local_id'] as String,key,baseline:task,reorder:true,beforeLocalId:before);await reload();await synchronize();});},
           onMove:(task,key){if(!busy)moveToColumn(task,key);})),
       ])):list),
     ]);

@@ -37,6 +37,18 @@ class AndroidBoardTest extends TestCase {
   $this->assertSame($before,$other->fresh()->version);
   $this->postJson('/api/v1/sync/operations',[...$body,'column'=>'done'],$this->headers($token))->assertConflict();
  }
+ public function test_sync_reorders_within_column_and_replays_receipt():void {
+  [$user,$token,$task]=$this->fixture();
+  $other=Task::create(['user_id'=>$user->id,'title'=>'Вторая','status'=>'doing']);
+  $other->sort_order=4096;$other->save();
+  $body=['operation_uuid'=>(string)Str::uuid(),'kind'=>'column','task_id'=>$other->id,'expected_version'=>$other->version,'column'=>'doing','before_id'=>$task->id];
+  $first=$this->postJson('/api/v1/sync/operations',$body,$this->headers($token))->assertOk()->json('data');
+  $this->assertLessThan($task->fresh()->sort_order,$other->fresh()->sort_order);
+  $this->postJson('/api/v1/sync/operations',$body,$this->headers($token))->assertOk()->assertJsonPath('data.task.version',$first['task']['version']);
+  $body['operation_uuid']=(string)Str::uuid();$body['expected_version']=$other->fresh()->version;$body['before_id']=null;
+  $this->postJson('/api/v1/sync/operations',$body,$this->headers($token))->assertOk();
+  $this->assertGreaterThan($task->fresh()->sort_order,$other->fresh()->sort_order);
+ }
  public function test_stale_version_and_missing_or_foreign_columns_do_not_move_task():void {
   [$user,$token,$task]=$this->fixture();
   $other=User::create(['name'=>'Другой','email'=>'foreign@example.com','password'=>'example-password-123']);

@@ -76,6 +76,7 @@ class SyncController
             'comment_body' => 'required_if:kind,comment|prohibited_unless:kind,comment|string|max:10000',
             'status' => ['required_if:kind,status', 'prohibited_unless:kind,status', Rule::in(['todo', 'doing', 'done'])],
             'column' => 'required_if:kind,column|prohibited_unless:kind,column|string|max:40',
+            'before_id' => 'sometimes|nullable|prohibited_unless:kind,column|integer|min:1',
             'fields' => 'required_if:kind,edit|prohibited_unless:kind,edit|array:title,description,due_date,planned_date,priority,project_id,checklist,label_ids|min:1',
             'fields.title' => 'sometimes|required|string|max:240',
             'fields.description' => 'sometimes|nullable|string|max:20000',
@@ -127,7 +128,10 @@ class SyncController
                     abort_unless(Label::where('user_id',$uid)->whereIn('id',$labelIds)->count()===count($labelIds),422,'Одна из меток недоступна.');
                 }
                 $before=(int)$task->version;
-                $task = app(TaskOrder::class)->update($uid, $task->id, $fields);
+                if ($d['kind']==='column' && array_key_exists('before_id',$d)) {
+                    app(TaskOrder::class)->move($uid,$task->id,'todo',isset($d['before_id'])?(int)$d['before_id']:null,$d['column']);
+                    $task=$task->fresh();
+                } else $task = app(TaskOrder::class)->update($uid, $task->id, $fields);
                 if ($labelIds !== null) {
                     $changed=$task->labels()->sync($labelIds);
                     if (($changed['attached']||$changed['detached']||$changed['updated']) && (int)$task->version===$before) Task::whereKey($task->id)->increment('version');

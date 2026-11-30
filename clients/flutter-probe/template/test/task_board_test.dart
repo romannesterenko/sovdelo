@@ -45,6 +45,16 @@ void main(){
    expect(TaskColumns.name(await store.columns(),'review'),'Проверить');
   }finally{await store.db.close();await dir.delete(recursive:true);}
  });
+ test('Перестановка внутри столбца сохраняет позицию и серверный якорь',()async{
+  final dir=await Directory.systemTemp.createTemp('board-reorder-');final store=await AccountStore.open(databaseFactoryFfi,'${dir.path}/account.db');
+  try{
+   await store.merge([remote('a'),{...remote('b',id:2),'sort_order':8192}],columns:columns);
+   await store.moveColumn('b','doing',reorder:true,beforeLocalId:'a');
+   expect(TaskColumns.items(await store.tasks(),'doing').map((t)=>t['local_id']),['b','a']);
+   final body=jsonDecode((await store.prepare())!['body'] as String);
+   expect(body['before_id'],1);expect(body['column'],'doing');
+  }finally{await store.db.close();await dir.delete(recursive:true);}
+ });
  test('Перенос новой локальной задачи ждёт подтверждения создания',()async{
   final dir=await Directory.systemTemp.createTemp('board-new-');final store=await AccountStore.open(databaseFactoryFfi,'${dir.path}/account.db');
   try{

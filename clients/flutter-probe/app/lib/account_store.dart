@@ -128,18 +128,30 @@ class AccountStore {
   Future<void> saveCoverView(bool value) async {await db.insert('account_view_preferences',{'key':'covers','value':value?'1':'0'},conflictAlgorithm:ConflictAlgorithm.replace);}
   Future<bool> boardView() async {final rows=await db.query('account_view_preferences',where:'key=?',whereArgs:['board']);return rows.isEmpty||rows.single['value']=='1';}
   Future<void> saveBoardView(bool value) async {await db.insert('account_view_preferences',{'key':'board','value':value?'1':'0'},conflictAlgorithm:ConflictAlgorithm.replace);}
-  Future<void> moveColumn(String id,String column,{Map<String,Object?>? baseline}) async {
+  Future<void> moveColumn(String id,String column,{Map<String,Object?>? baseline,bool reorder=false,String? beforeLocalId}) async {
     await db.transaction((tx) async {
       final columns=await tx.query('account_columns',where:'key=?',whereArgs:[column]);
       if(columns.isEmpty)throw ArgumentError('Столбец больше недоступен. Обнови доску.');
       final row=(await tx.query('account_tasks',where:'local_id=?',whereArgs:[id])).single;
       if(row['active']!=1)throw ArgumentError('Задача находится в архиве или недоступна.');
       if((await tx.query('account_queue',where:'local_id=? AND blocked=1',whereArgs:[id],limit:1)).isNotEmpty)throw ArgumentError('Сначала разреши конфликт задачи.');
-      if(TaskColumns.key(row)==column)return;
+      if(TaskColumns.key(row)==column&&!reorder)return;
       if(baseline!=null&&(TaskColumns.key(row)!=TaskColumns.key(baseline)||row['status']!=baseline['status']))throw const DraftConflict('Столбец задачи уже изменился. Обнови доску и повтори перенос.');
       final tail=(await tx.rawQuery('SELECT COALESCE(MAX(board_order),0)+1024 AS n FROM account_tasks WHERE board_column=?',[column])).single['n'] as int;
-      await tx.update('account_tasks',{'board_column':column,'status':columns.single['kind'],'board_order':tail},where:'local_id=?',whereArgs:[id]);
-      await tx.insert('account_queue',{'operation_uuid':operationUuid(),'local_id':id,'kind':'column','fields':jsonEncode({'column':column})});
+      var order=tail;
+      if(reorder&&beforeLocalId!=null){
+        final rows=await tx.query('account_tasks',where:'board_column=? AND active=1 AND local_id!=?',whereArgs:[column,id],orderBy:'board_order,local_id');
+        final position=rows.indexWhere((r)=>r['local_id']==beforeLocalId);
+        if(position<0)throw ArgumentError('Место вставки недоступно.');
+        final upper=rows[position]['board_order'] as int;
+        final lower=position==0?upper-2048:rows[position-1]['board_order'] as int;
+        if(upper-lower>1){order=lower+(upper-lower)~/2;}else{
+          for(var i=0;i<rows.length;i++){await tx.update('account_tasks',{'board_order':(i+1)*1024},where:'local_id=?',whereArgs:[rows[i]['local_id']]);}
+          order=position*1024+512;
+        }
+      }
+      await tx.update('account_tasks',{'board_column':column,'status':columns.single['kind'],'board_order':order},where:'local_id=?',whereArgs:[id]);
+      await tx.insert('account_queue',{'operation_uuid':operationUuid(),'local_id':id,'kind':'column','fields':jsonEncode({'column':column,if(reorder)'before_local_id':beforeLocalId})});
     });
   }
 
@@ -481,7 +493,19 @@ class AccountStore {
         }
         body['fields'] = fields;
       } else if(row['kind']=='column'){
-        body['column']=(jsonDecode(row['fields'] as String) as Map)['column'];
+        final fields=jsonDecode(row['fields'] as String) as Map;
+        body['column']=fields['column'];
+        if(fields.containsKey('before_local_id')){
+          final anchor=fields['before_local_id'];
+          if(anchor==null){body['before_id']=null;}else{
+            final target=await tx.query('account_tasks',where:'local_id=?',whereArgs:[anchor]);
+            if(target.isEmpty||target.single['server_id']==null){
+              await tx.update('account_queue',{'blocked':1,'error':'Место вставки ещё не доступно на сервере.'},where:'sequence=?',whereArgs:[row['sequence']]);
+              return {...row,'blocked':1};
+            }
+            body['before_id']=target.single['server_id'];
+          }
+        }
       } else {
         body['status'] = row['status'];
       }
