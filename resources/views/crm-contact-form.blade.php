@@ -1,0 +1,4 @@
+<form class="crm-contact-form" method="post" action="/crm/clients/{{ $client->id }}/contacts{{ $entry?'/'.$entry->id:'' }}">@csrf
+@if($entry)@method('PUT')<input type="hidden" name="version" value="{{ $entry->version }}">@endif
+@foreach(['name'=>'ФИО','position'=>'Должность','phone'=>'Телефон','email'=>'Email'] as $field=>$label)<label>{{ $label }}<input name="{{ $field }}" type="{{ $field==='email'?'email':'text' }}" maxlength="{{ ['name'=>160,'position'=>160,'phone'=>80,'email'=>254][$field] }}" @required($field==='name') value="{{ $entry->$field??'' }}"></label>@endforeach
+<label>Примечание<textarea name="notes" maxlength="10000">{{ $entry->notes??'' }}</textarea></label><label><input type="checkbox" name="is_primary" value="1" @checked($entry?->is_primary)> Основной контакт</label><button class="client-action">Сохранить контакт</button></form>
