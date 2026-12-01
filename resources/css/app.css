@@ -175,3 +175,15 @@ html,body,#app{height:100%;min-height:0}
 /* 47b.1: consistent task list identifiers and priority at all widths. */
 .task-list .list-task-number{margin-inline-end:6px}
 .task-list .list-priority-flag{color:#ef4444;flex-shrink:0}
+
+/* 51a: compact task workspace, isolated from project and CRM dialogs. */
+.task-dialog.work-card{width:min(1080px,100%);height:auto;max-height:calc(100dvh - 32px)}
+.work-card .task-dialog-header{padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.work-card .task-dialog-header h2{font-size:18px;margin:4px 0 0}
+.work-card .work-layout{grid-template-columns:minmax(0,1fr) 280px;flex:1 1 auto;overflow:auto}
+.work-card .work-main{padding:14px 20px}.work-card .work-side{padding:14px;position:sticky;top:0;align-self:start;min-width:0}
+.work-card .work-section{padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.work-card label{margin:5px 0}.work-card input:not([type=checkbox]),.work-card select{min-height:32px;padding:7px 9px}.work-card .sub{padding:4px 0;min-height:28px}.work-card .sub button{padding:2px 7px;min-height:24px}.work-card .sub span{font-size:13px}
+.work-card h3{font-size:14px;margin:0 0 8px}.work-progress{width:100%;height:7px;accent-color:#78dfb2}.work-card .work-hide{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}.work-hide input{width:auto}
+.work-card .work-timer{padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:12px}.work-clock{display:block;font-size:26px;font-variant-numeric:tabular-nums;text-align:center;margin:6px 0 12px}.work-timer .actions{display:flex;flex-wrap:wrap;gap:6px}.work-timer .actions button{flex:1 1 auto;font-size:12px;padding:7px}.work-card .work-properties .two{display:block}.work-card .work-properties{min-width:0}.work-card .work-actions{margin-top:12px}.work-actions summary{cursor:pointer;font-size:13px;margin-bottom:8px}.work-actions button{display:block;width:100%;margin:5px 0;text-align:left;font-size:12px}.work-card .task-dialog-footer{padding:10px 20px}.work-card .extras>div{margin-bottom:12px}.work-card .extras-note{font-size:11px}.work-card .markdown-editor textarea{min-height:90px}.work-card .markdown-view{max-height:240px;overflow:auto}
+@media(max-width:800px){.task-dialog.work-card{max-height:calc(100dvh - 16px);height:auto}.work-card .work-layout{display:flex;flex-direction:column}.work-card .work-side{position:static;order:-1;display:block;border-left:0;border-bottom:1px solid var(--line);padding:10px}.work-card .work-properties .two{display:grid;grid-template-columns:1fr 1fr}.work-card .work-main{padding:12px}.work-card .task-dialog-footer{padding:8px 12px;flex-wrap:nowrap}.work-card .task-dialog-footer>button{width:auto}.work-card .task-dialog-header{padding:10px 12px}}
