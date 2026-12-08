@@ -15,6 +15,7 @@ Route::get('/crm', function () {
  return response()->view('crm', compact('clientCount'))->header('Cache-Control', 'private, no-store');
 })->middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class]);
 Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->prefix('crm')->group(function(){
+ Route::match(['post','delete'],'/clients/{id}/links/{kind}',[\App\Http\Controllers\Crm\LinksController::class,'change'])->whereNumber('id')->whereIn('kind',['tasks','projects']);
  Route::get('/tags', [\App\Http\Controllers\Crm\TagsController::class,'index']);
  Route::post('/tags', [\App\Http\Controllers\Crm\TagsController::class,'save']);
  Route::put('/tags/{id}', [\App\Http\Controllers\Crm\TagsController::class,'save'])->whereNumber('id');
