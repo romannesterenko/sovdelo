@@ -11,6 +11,9 @@ use Illuminate\Validation\{Rule,ValidationException};
 Route::view('/', 'app');
 Route::get('/crm', [\App\Http\Controllers\Crm\DashboardController::class,'index'])->middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class]);
 Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->prefix('crm')->group(function(){
+ $items=\App\Http\Controllers\Crm\DealItemsController::class;
+ Route::post('/deals/{id}/items',[$items,'change'])->whereNumber('id');
+ Route::match(['put','delete'],'/deals/{id}/items/{item}',[$items,'change'])->whereNumber(['id','item']);
  $catalog=\App\Http\Controllers\Crm\CatalogController::class;
  Route::get('/catalog',[$catalog,'index']);
  Route::post('/catalog',[$catalog,'save']);
