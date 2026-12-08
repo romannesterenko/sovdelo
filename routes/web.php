@@ -11,6 +11,10 @@ use Illuminate\Validation\{Rule,ValidationException};
 Route::view('/', 'app');
 Route::get('/crm', [\App\Http\Controllers\Crm\DashboardController::class,'index'])->middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class]);
 Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->prefix('crm')->group(function(){
+ Route::get('/calendar',[\App\Http\Controllers\Crm\ActivitiesController::class,'index']);
+ Route::post('/calendar',[\App\Http\Controllers\Crm\ActivitiesController::class,'save']);
+ Route::put('/calendar/{id}',[\App\Http\Controllers\Crm\ActivitiesController::class,'save'])->whereNumber('id');
+ Route::put('/calendar/{id}/complete',[\App\Http\Controllers\Crm\ActivitiesController::class,'complete'])->whereNumber('id');
  Route::get('/deals',[\App\Http\Controllers\Crm\PipelinesController::class,'index']);
  Route::get('/deals/{id}',[\App\Http\Controllers\Crm\DealsController::class,'show'])->whereNumber('id');
  Route::put('/deals/{id}',[\App\Http\Controllers\Crm\DealsController::class,'update'])->whereNumber('id');
