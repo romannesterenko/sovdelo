@@ -14,6 +14,10 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  $items=\App\Http\Controllers\Crm\DealItemsController::class;
  Route::post('/deals/{id}/items',[$items,'change'])->whereNumber('id');
  Route::match(['put','delete'],'/deals/{id}/items/{item}',[$items,'change'])->whereNumber(['id','item']);
+ $finance=\App\Http\Controllers\Crm\FinanceController::class;
+ Route::get('/finance',[$finance,'index']);
+ Route::post('/finance',[$finance,'create']);
+ Route::post('/finance/{id}/payments',[$finance,'pay'])->whereNumber('id');
  $catalog=\App\Http\Controllers\Crm\CatalogController::class;
  Route::get('/catalog',[$catalog,'index']);
  Route::post('/catalog',[$catalog,'save']);
