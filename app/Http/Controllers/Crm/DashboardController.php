@@ -23,6 +23,13 @@ final class DashboardController {
   $daily=(clone $base)->where('d.created_at','>=',$start)->groupByRaw('DATE(d.created_at)')->selectRaw('DATE(d.created_at) as day, COUNT(*) as total')->pluck('total','day');
   $days=collect(range(0,13))->map(function($i)use($start,$daily){$day=$start->copy()->addDays($i);return ['label'=>$day->format('d.m'),'count'=>(int)($daily[$day->toDateString()]??0)];});
   $events=DB::table('crm_audit_events')->where('user_id',$uid)->orderByDesc('id')->limit(8)->get();
-  return response()->view('crm',compact('clientCount','taskCount','activeCount','sales','pipelines','pipeline','stages','total','days','events'))->header('Cache-Control','private, no-store');
+  $today=\Carbon\CarbonImmutable::now(app(Access::class)->settings($r->user())['timezone'])->toDateString();
+  $activities=DB::table('crm_activities')->where('user_id',$uid)->whereNull('completed_at');
+  $schedule=[];
+  foreach(['overdue'=>'<','today'=>'=','upcoming'=>'>'] as $key=>$operator){
+   $query=(clone $activities)->where('scheduled_date',$operator,$today);
+   $schedule[$key]=['count'=>(clone $query)->count(),'rows'=>$query->orderBy('scheduled_date')->orderBy('scheduled_time')->orderBy('id')->limit(5)->get()];
+  }
+  return response()->view('crm',compact('clientCount','taskCount','activeCount','sales','pipelines','pipeline','stages','total','days','events','schedule','today'))->header('Cache-Control','private, no-store');
  }
 }

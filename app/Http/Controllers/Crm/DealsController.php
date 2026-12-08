@@ -18,7 +18,8 @@ final class DealsController {
   $names=DB::table('crm_stages')->where('pipeline_id',$pipeline->id)->pluck('name','id');
   $history=DB::table('crm_audit_events')->where('user_id',$uid)->whereIn('event',['deal.created','deal.stage_changed','deal.updated'])->whereRaw("details->>'deal_id' = ?",[(string)$id])->orderByDesc('id')->paginate(30);
    $projects=LinksController::targets($uid,'projects')->orderBy('name')->get(['id','name']);
-  return response()->view('crm-deal',compact('deal','stage','pipeline','clients','names','history','projects'))->header('Cache-Control','private, no-store');
+  $activities=DB::table('crm_activities')->where('user_id',$deal->user_id)->where('deal_id',$deal->id)->orderByDesc('scheduled_date')->orderByDesc('id')->limit(30)->get();
+  return response()->view('crm-deal',compact('activities','deal','stage','pipeline','clients','names','history','projects'))->header('Cache-Control','private, no-store');
  }
  public function update(Request $r,int $id){
   $uid=$this->owner($r);$d=$r->validate(['version'=>'required|integer|min:1','title'=>'required|string|max:240','client_id'=>['nullable','integer',Rule::exists('crm_clients','id')->where(fn($q)=>$q->where('user_id',$uid))],'amount'=>'required|numeric|min:0|max:99999999999999.99|decimal:0,2','currency'=>['required',Rule::in(['RUB','USD','EUR','CNY','KZT','UAH','BYN'])],'project_id'=>'nullable|integer|min:1','responsible_name'=>'nullable|string|max:160','notes'=>'nullable|string|max:20000','close_date'=>'nullable|date_format:Y-m-d']);
