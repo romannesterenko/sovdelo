@@ -15,6 +15,10 @@ Route::get('/crm', function () {
  return response()->view('crm', compact('clientCount'))->header('Cache-Control', 'private, no-store');
 })->middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class]);
 Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->prefix('crm')->group(function(){
+ Route::get('/tags', [\App\Http\Controllers\Crm\TagsController::class,'index']);
+ Route::post('/tags', [\App\Http\Controllers\Crm\TagsController::class,'save']);
+ Route::put('/tags/{id}', [\App\Http\Controllers\Crm\TagsController::class,'save'])->whereNumber('id');
+ Route::put('/clients/{id}/tags', [\App\Http\Controllers\Crm\TagsController::class,'assign'])->whereNumber('id');
  Route::get('/clients', [\App\Http\Controllers\Crm\ClientsController::class,'index']);
  Route::get('/clients/create', [\App\Http\Controllers\Crm\ClientsController::class,'create']);
  Route::post('/clients', [\App\Http\Controllers\Crm\ClientsController::class,'store']);
