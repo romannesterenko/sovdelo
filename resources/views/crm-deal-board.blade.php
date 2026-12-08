@@ -1,7 +1,7 @@
 @if($pipeline)
 <section class="deal-board" data-board>
 <div class="deal-toolbar"><form method="get" action="/crm/deals"><label>Воронка <select name="pipeline">@foreach($pipelines as $p)<option value="{{ $p->id }}" @selected($p->id===$pipeline->id)>{{ $p->name }}</option>@endforeach</select></label><button class="client-action">Открыть</button></form><span class="muted">{{ $deals->flatten(1)->count() }} сделок</span></div>
-<p data-deal-error role="alert" hidden></p>
+<section class="registry deal-panel"><h2>Сводка воронки</h2>@php $all=$deals->flatten(1); $kinds=collect($stages->get($pipeline->id,[]))->pluck('kind','id'); $prob=collect($stages->get($pipeline->id,[]))->pluck('probability','id'); @endphp<p>Всего: {{ $all->count() }} · В работе: {{ $all->filter(fn($d)=>$kinds[$d->stage_id]==='open')->count() }} · Успешно: {{ $all->filter(fn($d)=>$kinds[$d->stage_id]==='won')->count() }} · Отказ: {{ $all->filter(fn($d)=>$kinds[$d->stage_id]==='lost')->count() }}</p>@foreach($all->groupBy('currency') as $code=>$group)<p>{{ $code }}: в работе {{ number_format($group->filter(fn($d)=>$kinds[$d->stage_id]==='open')->sum('amount'),2,',',' ') }} · прогноз {{ number_format($group->filter(fn($d)=>$kinds[$d->stage_id]==='open')->sum(fn($d)=>$d->amount*$prob[$d->stage_id]/100),2,',',' ') }} · успешно {{ number_format($group->filter(fn($d)=>$kinds[$d->stage_id]==='won')->sum('amount'),2,',',' ') }}</p>@endforeach</section><p data-deal-error role="alert" hidden></p>
 <div class="deal-columns">
 @foreach($stages->get($pipeline->id,[]) as $stage)
 @php $cards=$deals->get($stage->id,collect()); @endphp
