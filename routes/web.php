@@ -9,11 +9,7 @@ use Illuminate\Support\Facades\{Auth,Route};
 use Illuminate\Validation\{Rule,ValidationException};
 
 Route::view('/', 'app');
-Route::get('/crm', function () {
- abort_unless(app(\App\Services\Crm\Access::class)->enabled(request()->user()), 404);
-  $clientCount = \Illuminate\Support\Facades\DB::table('crm_clients')->where('user_id', request()->user()->id)->whereNull('archived_at')->count();
- return response()->view('crm', compact('clientCount'))->header('Cache-Control', 'private, no-store');
-})->middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class]);
+Route::get('/crm', [\App\Http\Controllers\Crm\DashboardController::class,'index'])->middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class]);
 Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->prefix('crm')->group(function(){
  Route::get('/deals',[\App\Http\Controllers\Crm\PipelinesController::class,'index']);
  Route::get('/deals/{id}',[\App\Http\Controllers\Crm\DealsController::class,'show'])->whereNumber('id');

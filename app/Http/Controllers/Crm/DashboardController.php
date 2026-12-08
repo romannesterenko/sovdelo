@@ -1,0 +1,28 @@
+<?php
+namespace App\Http\Controllers\Crm;
+use App\Services\Crm\Access;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+final class DashboardController {
+ public function index(Request $r){
+  abort_unless(app(Access::class)->enabled($r->user()),404);
+  $uid=$r->user()->id;
+  $clients=DB::table('crm_clients')->where('user_id',$uid)->whereNull('archived_at');
+  $clientCount=(clone $clients)->count();
+  $taskCount=DB::table('crm_client_tasks')->whereIn('client_id',(clone $clients)->select('id'))->whereIn('target_id',LinksController::targets($uid,'tasks')->select('id'))->distinct()->count('target_id');
+  $pipelines=DB::table('crm_pipelines')->where('user_id',$uid)->orderBy('id')->get();
+  $selected=$r->validate(['pipeline'=>'nullable|integer|min:1'])['pipeline']??$pipelines->first()?->id;
+  $pipeline=$pipelines->firstWhere('id',$selected);abort_if($selected&&!$pipeline,404);
+  $base=DB::table('crm_deals as d')->join('crm_stages as s','s.id','=','d.stage_id')->join('crm_pipelines as p','p.id','=','s.pipeline_id')->where('d.user_id',$uid)->where('p.user_id',$uid);
+  $activeCount=(clone $base)->where('s.kind','open')->count();
+  $sales=(clone $base)->where('s.kind','won')->groupBy('d.currency')->orderBy('d.currency')->selectRaw('d.currency, SUM(d.amount) as total')->get();
+  $stages=DB::table('crm_stages as s')->leftJoin('crm_deals as d',function($j)use($uid){$j->on('d.stage_id','=','s.id')->where('d.user_id',$uid);})->where('s.pipeline_id',$pipeline?->id)->groupBy('s.id','s.name','s.color','s.position')->orderBy('s.position')->selectRaw('s.id,s.name,s.color,COUNT(d.id) as total')->get();
+  $total=$stages->sum('total');
+  // Creation activity, not historical revenue: no immutable closing amount exists yet.
+  $start=now()->startOfDay()->subDays(13);
+  $daily=(clone $base)->where('d.created_at','>=',$start)->groupByRaw('DATE(d.created_at)')->selectRaw('DATE(d.created_at) as day, COUNT(*) as total')->pluck('total','day');
+  $days=collect(range(0,13))->map(function($i)use($start,$daily){$day=$start->copy()->addDays($i);return ['label'=>$day->format('d.m'),'count'=>(int)($daily[$day->toDateString()]??0)];});
+  $events=DB::table('crm_audit_events')->where('user_id',$uid)->orderByDesc('id')->limit(8)->get();
+  return response()->view('crm',compact('clientCount','taskCount','activeCount','sales','pipelines','pipeline','stages','total','days','events'))->header('Cache-Control','private, no-store');
+ }
+}
