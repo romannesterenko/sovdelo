@@ -16,6 +16,8 @@ Route::get('/crm', function () {
 })->middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class]);
 Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->prefix('crm')->group(function(){
  Route::get('/deals',[\App\Http\Controllers\Crm\PipelinesController::class,'index']);
+ Route::get('/deals/{id}',[\App\Http\Controllers\Crm\DealsController::class,'show'])->whereNumber('id');
+ Route::put('/deals/{id}',[\App\Http\Controllers\Crm\DealsController::class,'update'])->whereNumber('id');
  Route::post('/deals',[\App\Http\Controllers\Crm\DealsController::class,'store']);
  Route::put('/deals/{id}/stage',[\App\Http\Controllers\Crm\DealsController::class,'move'])->whereNumber('id');
  Route::post('/pipelines',[\App\Http\Controllers\Crm\PipelinesController::class,'store']);
