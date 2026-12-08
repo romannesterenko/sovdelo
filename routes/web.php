@@ -21,6 +21,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::get('/clients/{id}', [\App\Http\Controllers\Crm\ClientsController::class,'show'])->whereNumber('id');
  Route::put('/clients/{id}', [\App\Http\Controllers\Crm\ClientsController::class,'update'])->whereNumber('id');
  Route::put('/clients/{id}/archive', [\App\Http\Controllers\Crm\ClientsController::class,'archive'])->whereNumber('id');
+ Route::post('/clients/{id}/contacts/import-legacy', [\App\Http\Controllers\Crm\ContactsController::class,'importLegacy'])->whereNumber('id');
  Route::post('/clients/{id}/contacts', [\App\Http\Controllers\Crm\ContactsController::class,'save'])->whereNumber('id');
  Route::put('/clients/{id}/contacts/{contact}', [\App\Http\Controllers\Crm\ContactsController::class,'save'])->whereNumber(['id','contact']);
  Route::delete('/clients/{id}/contacts/{contact}', [\App\Http\Controllers\Crm\ContactsController::class,'delete'])->whereNumber(['id','contact']);

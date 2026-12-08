@@ -28,4 +28,22 @@ class CrmContactsTest extends TestCase {
   $this->post($url,['name'=>'Archived'])->assertStatus(409);
   $this->assertDatabaseCount('crm_contacts',1);
  }
+ public function test_legacy_import_preserves_source_and_prevents_repeat(): void {
+  config(['crm.enabled'=>true]);
+  $a=User::create(['name'=>'A','email'=>'legacy-a@example.com','password'=>'example-password-123']);
+  $b=User::create(['name'=>'B','email'=>'legacy-b@example.com','password'=>'example-password-123']);
+  $this->actingAs($a)->post('/crm/clients',['name'=>'Company','type'=>'company','contact_name'=>'Legacy','phone'=>'12345','email'=>'office@example.com'])->assertRedirect();
+  $id=DB::table('crm_clients')->where('user_id',$a->id)->value('id');
+  $url='/crm/clients/'.$id.'/contacts/import-legacy';
+  $data=['version'=>1,'confirm_import'=>1,'copy_phone'=>1];
+  $this->actingAs($b)->post($url,$data)->assertNotFound();
+  $this->actingAs($a)->post($url,array_replace($data,['version'=>2]))->assertStatus(409);
+  $this->post($url,$data)->assertRedirect();
+  $this->post($url,$data)->assertRedirect();
+  $this->assertDatabaseCount('crm_contacts',1);
+  $this->assertDatabaseHas('crm_contacts',['client_id'=>$id,'name'=>'Legacy','phone'=>'12345','email'=>null,'is_primary'=>true]);
+  $this->assertDatabaseHas('crm_clients',['id'=>$id,'contact_name'=>'Legacy','phone'=>'12345','email'=>'office@example.com','version'=>1]);
+  $this->put('/crm/clients/'.$id.'/archive',['version'=>1,'archived'=>1])->assertRedirect();
+  $this->post($url,array_replace($data,['version'=>2]))->assertStatus(409);
+ }
 }

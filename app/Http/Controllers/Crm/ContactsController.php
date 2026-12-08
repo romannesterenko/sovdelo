@@ -20,6 +20,23 @@ final class ContactsController {
   });
   return redirect('/crm/clients/'.$id.'#client-contacts');
  }
+ public function importLegacy(Request $r,int $id) {
+  abort_unless(app(Access::class)->enabled($r->user()),404);
+  $data=$r->validate(['version'=>'required|integer|min:1','confirm_import'=>'accepted','copy_phone'=>'nullable|boolean','copy_extra_phone'=>'nullable|boolean','copy_email'=>'nullable|boolean']);
+  $created=DB::transaction(function()use($r,$id,$data){
+   $parent=DB::table('crm_clients')->where('user_id',$r->user()->id)->where('id',$id)->lockForUpdate()->first();
+   abort_unless($parent,404); abort_if($parent->archived_at || $parent->version!=$data['version'],409);
+   $name=trim((string)$parent->contact_name); abort_if($name==='',422);
+   $q=DB::table('crm_contacts')->where('client_id',$id);
+   foreach((clone $q)->get() as $row) {
+    if(mb_strtolower(trim($row->name))===mb_strtolower($name)) return false;
+   }
+   $cid=DB::table('crm_contacts')->insertGetId(['client_id'=>$id,'name'=>$name,'phone'=>$r->boolean('copy_phone')?$parent->phone:null,'extra_phone'=>$r->boolean('copy_extra_phone')?$parent->extra_phone:null,'email'=>$r->boolean('copy_email')?$parent->email:null,'is_primary'=>!(clone $q)->where('is_primary',true)->exists(),'created_at'=>now(),'updated_at'=>now()]);
+   DB::table('crm_audit_events')->insert(['user_id'=>$r->user()->id,'event'=>'contact.legacy_imported','details'=>json_encode(['client_id'=>$id,'contact_id'=>$cid],JSON_THROW_ON_ERROR),'created_at'=>now()]);
+   return true;
+  });
+  return redirect('/crm/clients/'.$id.'#client-contacts')->with('crm_contact_import',$created?'Контакт скопирован. Исходные данные сохранены.':'Контакт с таким именем уже существует. Изменений нет.');
+ }
  public function delete(Request $r,int $id,int $contact) {
   abort_unless(app(Access::class)->enabled($r->user()),404);
   $data=$r->validate(['version'=>'required|integer|min:1','confirm_delete'=>'accepted']);
