@@ -1,12 +1,11 @@
 <?php
 namespace App\Http\Controllers\Crm;
-use App\Http\Controllers\Controller;
 use App\Services\Crm\Access;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Carbon\CarbonImmutable;
-final class ActivitiesController extends Controller {
+final class ActivitiesController {
  private function owner(Request $r): int {abort_unless(app(Access::class)->enabled($r->user()),404);return $r->user()->id;}
  public function index(Request $r){$u=$this->owner($r);$r->validate(['month'=>'nullable|date_format:Y-m','edit'=>'nullable|integer']);$today=CarbonImmutable::now(app(Access::class)->settings($r->user())['timezone']);$month=CarbonImmutable::parse(($r->query('month')?:$today->format('Y-m')).'-01');$rows=DB::table('crm_activities')->where('user_id',$u)->whereBetween('scheduled_date',[$month->toDateString(),$month->endOfMonth()->toDateString()])->orderBy('scheduled_date')->orderBy('scheduled_time')->orderBy('id')->get();$edit=$r->filled('edit')?DB::table('crm_activities')->where('user_id',$u)->where('id',$r->query('edit'))->first():null;if($r->filled('edit'))abort_unless($edit,404);return view('crm-calendar', ['month'=>$month,'today'=>$today,'days'=>$rows->groupBy('scheduled_date'),'edit'=>$edit,'clients'=>DB::table('crm_clients')->where('user_id',$u)->whereNull('archived_at')->orderBy('name')->get(),'deals'=>DB::table('crm_deals')->where('user_id',$u)->orderBy('title')->get()]);}
  public function save(Request $r,?int $id=null){$u=$this->owner($r);$data=$r->validate(['title'=>'required|string|max:240','kind'=>'required|in:call,meeting,email,other','scheduled_date'=>'required|date_format:Y-m-d','scheduled_time'=>'nullable|date_format:H:i','notes'=>'nullable|string|max:20000','client_id'=>['nullable','integer',Rule::exists('crm_clients','id')->where('user_id',$u)],'deal_id'=>['nullable','integer',Rule::exists('crm_deals','id')->where('user_id',$u)],'version'=>$id?'required|integer|min:1':'nullable']);DB::transaction(function()use($u,$id,$data){$version=$data['version']??null;unset($data['version']);if($id){$row=DB::table('crm_activities')->where('user_id',$u)->where('id',$id)->lockForUpdate()->first();abort_unless($row,404);abort_unless($row->version===$version || (int)$row->version===(int)$version,409);DB::table('crm_activities')->where('id',$id)->update($data+['version'=>$row->version+1,'updated_at'=>now()]);}else{$id=DB::table('crm_activities')->insertGetId($data+['user_id'=>$u,'created_at'=>now(),'updated_at'=>now()]);}DB::table('crm_audit_events')->insert(['user_id'=>$u,'event'=>'activity.saved','details'=>json_encode(['activity_id'=>$id]),'created_at'=>now()]);});return redirect('/crm/calendar?month='.substr($data['scheduled_date'],0,7));}
