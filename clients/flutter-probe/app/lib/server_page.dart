@@ -61,7 +61,7 @@ class ServerPage extends StatefulWidget {
   State<ServerPage> createState() => _ServerPageState();
 }
 
-class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
+class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final email = TextEditingController(), password = TextEditingController(), title = TextEditingController();
   final api = WorkspaceApi();
   final vault = SecureTokenVault();
@@ -88,8 +88,15 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
   final search=TextEditingController();
   bool get canWrite => profile?['access'] == 'write'&&worker?.requiresLogin!=true&&worker?.closing!=true;
 
+  late final AnimationController _syncRotation;
+
   @override
-  void initState() { super.initState();WidgetsBinding.instance.addObserver(this);restore(); }
+  void initState() {
+    super.initState();
+    _syncRotation = AnimationController(vsync: this, duration: const Duration(milliseconds: 1000));
+    WidgetsBinding.instance.addObserver(this);
+    restore();
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
@@ -122,6 +129,12 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
     final current=worker;if(!mounted||current==null)return;
     items=current.tasks;columnCatalog=current.columns;projectCatalog=current.projects;labelCatalog=current.labels;pending=current.pending;
     profile=current.profile;message=current.message;if(projectFilter>0&&!projectCatalog.any((p)=>p['id']==projectFilter))projectFilter=-1;
+    if(current.running && !_syncRotation.isAnimating) {
+      _syncRotation.repeat();
+    } else if(!current.running && _syncRotation.isAnimating) {
+      _syncRotation.stop();
+      _syncRotation.reset();
+    }
     setState((){});
     if(current.requiresLogin&&_uiDepth==0&&!busy&&!_expiring)unawaited(expireAccount());
   }
@@ -133,6 +146,7 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
     if(_expiring||worker?.requiresLogin!=true)return;
     _expiring=true;if(mounted)setState(()=>busy=true);
     final current=worker;current?.removeListener(workerChanged);
+    _syncRotation.stop();_syncRotation.reset();
     try{
       try{await current?.close();}catch(_){}
       if(worker!=current)return;
@@ -195,7 +209,7 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
   }
 
   Future<void> signOut() => perform(() async {
-    final current=worker;current?.removeListener(workerChanged);try{if(current!=null)await current.close();else await store?.db.close();}catch(_){}worker=null;store=null;
+    final current=worker;current?.removeListener(workerChanged);_syncRotation.stop();_syncRotation.reset();try{if(current!=null)await current.close();else await store?.db.close();}catch(_){}worker=null;store=null;
     final revoked = await session.logout(token!);
     token = null; profile = null; items = []; pending = 0; labelCatalog = []; projectCatalog=[]; navigation=0; projectFilter=-1; statusFilter=labelFilter=searchQuery=''; queuedOnly=false;highPriority=false;search.clear();
     message = revoked ? 'Выход выполнен. Очередь сохранена для этого аккаунта.'
@@ -413,17 +427,33 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _syncRotation.dispose();
     email.dispose(); password.dispose(); title.dispose(); search.dispose();
     WidgetsBinding.instance.removeObserver(this);worker?.removeListener(workerChanged);if(worker!=null){worker!.dispose();}else{final database=store?.db;if(database!=null)unawaited(database.close().catchError((Object _){}));}
     super.dispose();
   }
 
-  Widget syncStatus()=>Padding(padding:const EdgeInsets.symmetric(horizontal:20,vertical:10),child:Row(children:[
-    if(worker?.running==true)const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2))
-    else Icon(pending>0?Icons.cloud_upload_outlined:Icons.cloud_done_outlined,size:18),
-    const SizedBox(width:10),Expanded(child:Tooltip(message:message,child:Text(worker?.running==true?'Синхронизация в фоне · можно продолжать работу':message,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall))),
-    if(pending>0)Padding(padding:const EdgeInsets.only(left:8),child:Text('$pending в очереди',style:Theme.of(context).textTheme.labelSmall)),
-  ]));
+  Widget syncAction() {
+    final current = worker;
+    final running = current?.running == true;
+    final colors = Theme.of(context).colorScheme;
+    final failed = current?.retryAt != null || current?.requiresLogin == true;
+    final notice = pending > 0 || message != 'Всё сохранено и синхронизировано.';
+    final glyph = Icon(Icons.sync, color: running ? colors.primary : failed ? colors.error : null);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: current == null || busy ? null : openSyncQueue,
+      child: IconButton(
+      tooltip: running ? 'Синхронизация выполняется' : '$message\nНажать — синхронизировать; удерживать — состояние',
+      onPressed: busy || running ? null : () => perform(() => synchronize(manual: true)),
+      icon: Stack(clipBehavior: Clip.none, children: [
+        RotationTransition(turns: _syncRotation, child: glyph),
+        if (!running && (failed || notice)) Positioned(right: -4, top: -3,
+          child: Container(width: 8, height: 8, decoration: BoxDecoration(
+            color: failed ? colors.error : colors.tertiary, shape: BoxShape.circle))),
+      ]),
+    ));
+  }
 
   Widget loginView()=>Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(
     constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -469,11 +499,6 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
       ])),
       ]);
     final filterPanel=Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      ListTile(dense:true,contentPadding:const EdgeInsets.symmetric(horizontal:16),
-        title:const Text('Поиск и фильтры'),
-        subtitle:Text('Найдено: ${visible.length} · фильтров: ${[searchQuery.trim().isNotEmpty,projectFilter!=-1,statusFilter.isNotEmpty,labelFilter.isNotEmpty,queuedOnly,highPriority].where((value)=>value).length}',maxLines:1,overflow:TextOverflow.ellipsis),
-        trailing:Icon(filtersExpanded?Icons.expand_less:Icons.expand_more),
-        onTap:(){if(filtersExpanded)FocusScope.of(context).unfocus();setState(()=>filtersExpanded=!filtersExpanded);}),
       if(filtersExpanded)header,
     ]);
     final list=CustomScrollView(slivers:[SliverToBoxAdapter(child:filterPanel),
@@ -490,12 +515,15 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
       },childCount:visible.length))),
     ]);
     return Column(children:[
-      Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
-        Expanded(child:Text('Задачи · ${visible.length}',style:Theme.of(context).textTheme.titleMedium)),
-        if(canWrite)IconButton(tooltip:'Настроить столбцы',onPressed:busy?null:()=>perform(()async{await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ColumnSettingsPage(api:api,token:token!)));await synchronize(manual:true);}),icon:const Icon(Icons.view_column_outlined)),
-        IconButton(tooltip:showCovers?'Скрыть обложки':'Показать обложки',isSelected:showCovers,onPressed:busy?null:changeCovers,icon:Icon(showCovers?Icons.image_outlined:Icons.hide_image_outlined)),
-        IconButton(tooltip:'Список',isSelected:!boardMode,onPressed:()=>changeView(false),icon:const Icon(Icons.view_list_outlined)),
-        IconButton(tooltip:'Доска',isSelected:boardMode,onPressed:()=>changeView(true),icon:const Icon(Icons.view_kanban_outlined)),
+      Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[
+        Expanded(child:Text('${visible.length} задач',style:Theme.of(context).textTheme.bodySmall)),
+        IconButton(tooltip:'Поиск и фильтры',icon:Icon(filtersExpanded?Icons.filter_alt:Icons.filter_alt_outlined),onPressed:(){if(filtersExpanded)FocusScope.of(context).unfocus();setState(()=>filtersExpanded=!filtersExpanded);}),
+        PopupMenuButton<String>(tooltip:'Вид доски',onSelected:(value){if(value=='cover'){changeCovers();}else if(value=='list'){changeView(false);}else if(value=='board'){changeView(true);}else if(value=='columns'&&canWrite&&!busy){perform(()async{await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ColumnSettingsPage(api:api,token:token!)));await synchronize(manual:true);});}},itemBuilder:(_)=>[
+          PopupMenuItem(value:'cover',enabled:!busy,child:Text(showCovers?'Скрыть обложки':'Показать обложки')),
+          const PopupMenuItem(value:'list',child:Text('Список')),
+          const PopupMenuItem(value:'board',child:Text('Доска')),
+          if(canWrite)PopupMenuItem(value:'columns',enabled:!busy,child:const Text('Настроить столбцы')),
+        ]),
       ])),
       Expanded(child:boardMode?LayoutBuilder(builder:(context,constraints)=>Column(children:[
         ConstrainedBox(constraints:BoxConstraints(maxHeight:constraints.maxHeight*.45),child:SingleChildScrollView(child:
@@ -607,7 +635,7 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
   Widget build(BuildContext context)=>PopScope(canPop:!busy,child:LayoutBuilder(builder:(context,constraints){
     final wide=constraints.maxWidth>=1000;
     final authenticated=token!=null&&store!=null&&worker!=null;
-    Widget content=authenticated?(navigation==0?tasksView():navigation==1?projectsView():settingsView()):token==null?loginView():Center(
+    final Widget content=authenticated?(navigation==0?tasksView():navigation==1?projectsView():settingsView()):token==null?loginView():Center(
       child:Padding(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(
         mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           if(busy)const LinearProgressIndicator(),Text(message,textAlign:TextAlign.center),const SizedBox(height:16),
@@ -616,11 +644,10 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
         ],
       ))),
     );
-    if(authenticated&&navigation!=2)content=Column(children:[syncStatus(),Expanded(child:content)]);
     return Scaffold(
-      appBar:AppBar(title:const Row(mainAxisSize:MainAxisSize.min,children:[BrandMark(),SizedBox(width:8),Text('СовДело')]),actions:[
+      appBar:AppBar(toolbarHeight:48,title:Text(authenticated&&navigation==0&&projectFilter>0?projectCatalog.where((p)=>p['id']==projectFilter).map((p)=>p['name'].toString()).firstOrNull??'Задачи':'СовДело',maxLines:1,overflow:TextOverflow.ellipsis),actions:[
         if(token!=null&&projectFilter>0)IconButton(tooltip:'О проекте',onPressed:busy?null:(){final rows=projectCatalog.where((p)=>p['id']==projectFilter);if(rows.isNotEmpty)openProject(rows.first);},icon:const Icon(Icons.info_outline)),
-        if(token!=null)IconButton(tooltip:'Синхронизировать',onPressed:busy?null:()=>perform(()=>synchronize(manual:true)),icon:const Icon(Icons.sync)),
+        if(token!=null)syncAction(),
       ]),
       body:Row(children:[
         if(authenticated&&wide)NavigationRail(extended:true,selectedIndex:navigation,onDestinationSelected:(value)=>setState(()=>navigation=value),
@@ -629,7 +656,7 @@ class _ServerPageState extends State<ServerPage> with WidgetsBindingObserver {
             NavigationRailDestination(icon:Icon(Icons.settings_outlined),label:Text('Настройки'))]),
         Expanded(child:content),
       ]),
-      bottomNavigationBar:authenticated&&!wide?NavigationBar(selectedIndex:navigation,onDestinationSelected:(value)=>setState(()=>navigation=value),
+      bottomNavigationBar:authenticated&&!wide?NavigationBar(height:60,selectedIndex:navigation,onDestinationSelected:(value)=>setState(()=>navigation=value),
         destinations:const [NavigationDestination(icon:Icon(Icons.task_alt),label:'Задачи'),NavigationDestination(icon:Icon(Icons.folder_outlined),label:'Проекты'),NavigationDestination(icon:Icon(Icons.settings_outlined),label:'Настройки')]):null,
       floatingActionButton:authenticated&&navigation==0&&canWrite&&!boardMode?FloatingActionButton(tooltip:'Новая задача',onPressed:busy?null:addTask,child:const Icon(Icons.add)):null,
     );

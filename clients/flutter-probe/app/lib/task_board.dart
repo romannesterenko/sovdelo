@@ -26,22 +26,32 @@ class TaskBoard extends StatefulWidget {
   State<TaskBoard> createState()=>_TaskBoardState();
 }
 class _TaskBoardState extends State<TaskBoard> {
-  final pages=PageController(viewportFraction:.94);
+  final pages=PageController(viewportFraction:.88);
   String? selected;
   Timer? edgeTimer;
   Offset? pointer;
   bool dragging=false;
+  int edgeDirection=0;
+  DateTime? edgeEntered;
+  bool edgeConsumed=false;
   final lists=<String,ScrollController>{};
   final boardKey=GlobalKey();
   final listKeys=<String,GlobalKey>{};
-  void stopDrag(){edgeTimer?.cancel();edgeTimer=null;pointer=null;if(mounted)setState(()=>dragging=false);}
-  void startDrag(){setState(()=>dragging=true);edgeTimer=Timer.periodic(const Duration(milliseconds:350),(_){
+  void stopDrag(){edgeTimer?.cancel();edgeTimer=null;pointer=null;edgeDirection=0;edgeEntered=null;edgeConsumed=false;if(mounted)setState(()=>dragging=false);}
+  void startDrag(){setState(()=>dragging=true);edgeTimer=Timer.periodic(const Duration(milliseconds:50),(_){
     final p=pointer,box=boardKey.currentContext?.findRenderObject();
     if(p==null||box is! RenderBox||!box.hasSize)return;
     final local=box.globalToLocal(p),columns=TaskColumns.display(widget.columns,widget.tasks);
+    final direction=local.dy<0||local.dy>box.size.height?0:local.dx<32?-1:local.dx>box.size.width-32?1:0;
+    if(direction!=edgeDirection){edgeDirection=direction;edgeEntered=DateTime.now();edgeConsumed=false;}
+    if(direction!=0){
+      if(!edgeConsumed&&edgeEntered!=null&&DateTime.now().difference(edgeEntered!).inMilliseconds>=650){
+        edgeConsumed=true;
+        jump(index+direction,columns);
+      }
+      return;
+    }
     if(local.dy<0||local.dy>box.size.height)return;
-    if(local.dx<32&&index>0){jump(index-1,columns);return;}
-    if(local.dx>box.size.width-32&&index<columns.length-1){jump(index+1,columns);return;}
     final key=columns[index]['key'] as String,c=lists[key],b=listKeys[key]?.currentContext?.findRenderObject();
     if(c==null||!c.hasClients||b is! RenderBox||!b.hasSize)return;
     final y=b.globalToLocal(p).dy;
@@ -63,7 +73,7 @@ class _TaskBoardState extends State<TaskBoard> {
     if(!mounted||value<0||value>=columns.length)return;
     setState((){index=value;selected=columns[value]['key'] as String;});
     widget.onColumnChanged?.call(selected!);
-    if(pages.hasClients)pages.animateToPage(value,duration:const Duration(milliseconds:220),curve:Curves.easeOut);
+    if(pages.hasClients)pages.animateToPage(value,duration:const Duration(milliseconds:300),curve:Curves.easeOut);
   }
   @override
   Widget build(BuildContext context){
@@ -74,33 +84,23 @@ class _TaskBoardState extends State<TaskBoard> {
     if(desired!=index){index=desired;WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&pages.hasClients)pages.jumpToPage(desired);});}
     selected=columns[index]['key'] as String;
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      SizedBox(height:52,child:ListView.separated(scrollDirection:Axis.horizontal,padding:const EdgeInsets.symmetric(horizontal:16,vertical:4),
-        itemCount:columns.length,separatorBuilder:(_,index)=>const SizedBox(width:8),itemBuilder:(context,i){
-          final column=columns[i],key=column['key'] as String,count=widget.tasks.where((t)=>TaskColumns.key(t)==key).length;
-          return DragTarget<BoardDrag>(// Keep the source page alive until release. Switching on hover can dispose
-            // the active draggable or move its target while the pointer is stationary.
-            onWillAcceptWithDetails:(details)=>allowed(details.data,column),
-            onAcceptWithDetails:(details){if(allowed(details.data,column)){widget.onMove(details.data.task,key);jump(i,columns);}},
-            builder:(context,candidates,rejected)=>ChoiceChip(key:ValueKey('board-tab-$key'),label:Text('${column['name']} · $count'),
-              selected:i==index,onSelected:(_)=>jump(i,columns),backgroundColor:candidates.isEmpty?null:Theme.of(context).colorScheme.primaryContainer));
-        })),
       Expanded(child:KeyedSubtree(key:boardKey,child:PageView(controller:pages,physics:dragging?const NeverScrollableScrollPhysics():null,
         onPageChanged:(i){if(i<columns.length){setState((){index=i;selected=columns[i]['key'] as String;});widget.onColumnChanged?.call(selected!);}},
         children:List.generate(columns.length,(i){
           final column=columns[i],key=column['key'] as String,rows=TaskColumns.items(widget.tasks,key);
-          return _KeptPage(key:ValueKey(key),child:Padding(padding:const EdgeInsets.fromLTRB(4,4,8,8),child:DragTarget<BoardDrag>(
+          return _KeptPage(key:ValueKey(key),child:Padding(padding:const EdgeInsets.fromLTRB(4,4,8,8),child:Align(alignment:Alignment.topCenter,child:DragTarget<BoardDrag>(
             key:ValueKey('board-drop-$key'),onWillAcceptWithDetails:(details)=>allowed(details.data,column),
             onAcceptWithDetails:(details){if(allowed(details.data,column))widget.onMove(details.data.task,key);},
             builder:(context,candidates,rejected)=>AnimatedContainer(duration:const Duration(milliseconds:120),
               decoration:BoxDecoration(color:candidates.isEmpty?Theme.of(context).colorScheme.surfaceContainerLow:Theme.of(context).colorScheme.primaryContainer,
                 borderRadius:BorderRadius.circular(18),border:Border.all(color:candidates.isEmpty?Theme.of(context).dividerColor:Theme.of(context).colorScheme.primary)),
-              child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
                 Padding(padding:const EdgeInsets.all(10),child:Row(children:[Expanded(child:Text(column['name'] as String,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleMedium)),
                   const SizedBox(width:8),Text('${rows.length}') ])),
                 if(column['unavailable']==true)const Padding(padding:EdgeInsets.fromLTRB(12,0,12,8),child:Text('Столбец отсутствует в сохранённом каталоге. Задачи можно перенести в доступный.')),
-                Expanded(child:rows.isEmpty?const Center(child:Padding(padding:EdgeInsets.all(20),child:Text('Пока нет задач',textAlign:TextAlign.center))):
-                  KeyedSubtree(key:listKeys.putIfAbsent(key,()=>GlobalKey()),child:ListView.builder(controller:lists.putIfAbsent(key,()=>ScrollController()),key:PageStorageKey('board-list-$key'),padding:const EdgeInsets.fromLTRB(8,0,8,12),itemCount:rows.length+(widget.onReorder==null?0:1),itemBuilder:(context,j){
-                    if(j==rows.length)return insertion(column,null,const SizedBox(height:36));
+                Flexible(child:rows.isEmpty?const Padding(padding:EdgeInsets.all(12),child:Text('Пока нет задач',textAlign:TextAlign.center)):
+                  KeyedSubtree(key:listKeys.putIfAbsent(key,()=>GlobalKey()),child:ListView.builder(shrinkWrap:true,controller:lists.putIfAbsent(key,()=>ScrollController()),key:PageStorageKey('board-list-$key'),padding:const EdgeInsets.fromLTRB(8,0,8,12),itemCount:rows.length+(widget.onReorder==null?0:1),itemBuilder:(context,j){
+                    if(j==rows.length)return insertion(column,null,const SizedBox(height:4));
                     final task=rows[j],project=widget.projects.where((p)=>p['id']==task['project_id']);
                     final writable=widget.canWrite&&task['blocked']!=1&&task['active']!=0;
                     final tile=TaskTile(key:ValueKey('board-card-${task['local_id']}'),task:task,labels:widget.labels,
@@ -116,7 +116,7 @@ class _TaskBoardState extends State<TaskBoard> {
                   }))),
                 if(widget.onAdd!=null)Padding(padding:const EdgeInsets.all(8),child:TextButton.icon(onPressed:widget.canWrite&&column['unavailable']!=true?()=>widget.onAdd!(key):null,icon:const Icon(Icons.add),label:const Text('Добавить карточку'))),
               ])),
-          )));
+          ))));
         })))),
     ]);
   }

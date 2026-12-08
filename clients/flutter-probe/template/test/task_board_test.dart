@@ -133,36 +133,13 @@ void main(){
   String? picked;await show(tester,open:(task)=>picked=task['local_id'] as String);
   await tester.tap(find.text('Первая задача').first);expect(picked,'a');expect(find.byTooltip('Переместить в столбец'),findsNothing);expect(tester.takeException(),isNull);
  });
- testWidgets('Долгий перенос принимается заполненным столбцом через вкладку',(tester)async{
-  final moved=<String>[];await show(tester,move:(task,column)=>moved.add(column));
-  final target=find.byKey(const ValueKey('board-tab-doing'));
-  debugPrint('BOARD DIAG: tab before scrolling = ${tester.getRect(target)}');
-  await tester.ensureVisible(target);await tester.pumpAndSettle();
-  expect(target.hitTestable(),findsOneWidget,reason:'Шаг 1: центр вкладки должен быть доступен касанию, а не обрезан горизонтальным списком.');
-  final source=find.byKey(const ValueKey('board-card-a'));
-  final start=tester.getCenter(source),destination=tester.getCenter(target);
-  debugPrint('BOARD DIAG: source=$start destination=$destination tab=${tester.getRect(target)}');
-  final targets=find.ancestor(of:target,matching:find.byType(DragTarget<BoardDrag>));
-  expect(targets,findsOneWidget);
-  final receiver=tester.widget<DragTarget<BoardDrag>>(targets);
-  expect(receiver.onWillAcceptWithDetails!(DragTargetDetails<BoardDrag>(data:BoardDrag(tasks.first),offset:destination)),isTrue,
-    reason:'Шаг 2: целевой столбец должен разрешать перенос этой задачи.');
-  final gesture=await tester.startGesture(start);bool released=false;
-  try{
-   await tester.pump(const Duration(milliseconds:650));await gesture.moveBy(const Offset(0,-24));await tester.pump();
-   debugPrint('BOARD DIAG: title copies after long press = ${find.text('Первая задача').evaluate().length}');
-   expect(find.text('Первая задача'),findsNWidgets(2),reason:'Шаг 3: долгий жест должен создать переносимую копию карточки.');
-   await gesture.moveTo(destination);await tester.pump(const Duration(milliseconds:300));
-   final chip=tester.widget<ChoiceChip>(target);
-   debugPrint('BOARD DIAG: hover color=${chip.backgroundColor}; hits=${tester.hitTestOnBinding(destination).path.map((entry)=>entry.target.runtimeType).join(', ')}');
-   expect(chip.backgroundColor,isNotNull,reason:'Шаг 4: вкладка должна принять наведённую карточку и подсветиться.');
-   expect(moved,isEmpty);
-   final boardPages=tester.widget<PageView>(find.byType(PageView));
-   expect(boardPages.controller!.page,closeTo(0,.01));
-   await gesture.up();released=true;await tester.pumpAndSettle();
-   expect(moved,['doing'],reason:'Шаг 5: отпускание должно выполнить ровно один перенос в заполненный столбец.');
-   expect(boardPages.controller!.page,closeTo(1,.01));expect(tester.takeException(),isNull);
-  }finally{if(!released){await gesture.cancel();await tester.pumpAndSettle();}}
+ testWidgets('Доска без дублирующих вкладок сохраняет горизонтальное перелистывание',(tester)async{
+  await show(tester);
+  expect(find.byKey(const ValueKey('board-tab-doing')),findsNothing);
+  await tester.drag(find.byType(PageView),const Offset(-320,0));
+  await tester.pumpAndSettle();
+  expect(tester.widget<PageView>(find.byType(PageView)).controller!.page,closeTo(1,.01));
+  expect(tester.takeException(),isNull);
  });
  testWidgets('Токен чтения не предлагает перенос и не создаёт draggable',(tester)async{
   await show(tester,write:false);expect(find.byTooltip('Переместить в столбец'),findsNothing);
