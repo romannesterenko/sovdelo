@@ -1,0 +1,14 @@
+<?php
+namespace App\Http\Controllers\Crm;
+use App\Models\User;
+use App\Services\Crm\Access;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+final class PipelinesController {
+ private function owner(Request $r): int {abort_unless(app(Access::class)->enabled($r->user()),404);return $r->user()->id;}
+ public function index(Request $r){$uid=$this->owner($r);$pipelines=DB::table('crm_pipelines')->where('user_id',$uid)->orderBy('id')->get();$stages=DB::table('crm_stages')->whereIn('pipeline_id',$pipelines->pluck('id'))->orderBy('position')->get()->groupBy('pipeline_id');return response()->view('crm-pipelines',compact('pipelines','stages'))->header('Cache-Control','private, no-store');}
+ public function store(Request $r){$uid=$this->owner($r);$d=$r->validate(['name'=>['required','string','max:120',Rule::unique('crm_pipelines')->where('user_id',$uid)]]);DB::transaction(function()use($uid,$d){User::query()->whereKey($uid)->lockForUpdate()->firstOrFail();$id=DB::table('crm_pipelines')->insertGetId(['user_id'=>$uid,'name'=>$d['name'],'created_at'=>now(),'updated_at'=>now()]);foreach([['Новая','open'],['Переговоры','open'],['Предложение','open'],['Согласование','open'],['Успешно','won'],['Отказ','lost']] as $i=>$s)DB::table('crm_stages')->insert(['pipeline_id'=>$id,'name'=>$s[0],'kind'=>$s[1],'position'=>$i,'created_at'=>now(),'updated_at'=>now()]);$this->audit($uid,'pipeline.created',$id);});return redirect('/crm/deals');}
+ public function update(Request $r,int $id){$uid=$this->owner($r);abort_unless(DB::table('crm_pipelines')->where('user_id',$uid)->where('id',$id)->exists(),404);$d=$r->validate(['version'=>'required|integer|min:1','name'=>['required','string','max:120',Rule::unique('crm_pipelines')->where('user_id',$uid)->ignore($id)],'stages'=>'required|array','stages.*'=>'required|string|max:120']);DB::transaction(function()use($uid,$id,$d){$p=DB::table('crm_pipelines')->where('user_id',$uid)->where('id',$id)->lockForUpdate()->first();abort_unless($p,404);abort_unless((int)$p->version===(int)$d['version'],409);$ids=DB::table('crm_stages')->where('pipeline_id',$id)->pluck('id')->map(fn($v)=>(string)$v)->sort()->values()->all();$submitted=collect(array_keys($d['stages']))->map(fn($v)=>(string)$v)->sort()->values()->all();abort_unless($ids===$submitted,422);foreach($d['stages'] as $sid=>$name)DB::table('crm_stages')->where('pipeline_id',$id)->where('id',$sid)->update(['name'=>$name,'updated_at'=>now()]);DB::table('crm_pipelines')->where('id',$id)->update(['name'=>$d['name'],'version'=>$p->version+1,'updated_at'=>now()]);$this->audit($uid,'pipeline.updated',$id);});return redirect('/crm/deals');}
+ private function audit(int $uid,string $event,int $id):void{DB::table('crm_audit_events')->insert(['user_id'=>$uid,'event'=>$event,'details'=>json_encode(['pipeline_id'=>$id],JSON_THROW_ON_ERROR),'created_at'=>now()]);}
+}
