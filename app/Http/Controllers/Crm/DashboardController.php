@@ -23,13 +23,16 @@ final class DashboardController {
   $daily=(clone $base)->where('d.created_at','>=',$start)->groupByRaw('DATE(d.created_at)')->selectRaw('DATE(d.created_at) as day, COUNT(*) as total')->pluck('total','day');
   $days=collect(range(0,13))->map(function($i)use($start,$daily){$day=$start->copy()->addDays($i);return ['label'=>$day->format('d.m'),'count'=>(int)($daily[$day->toDateString()]??0)];});
   $events=DB::table('crm_audit_events')->where('user_id',$uid)->orderByDesc('id')->limit(8)->get();
-  $today=\Carbon\CarbonImmutable::now(app(Access::class)->settings($r->user())['timezone'])->toDateString();
+  $clock=\Carbon\CarbonImmutable::now(app(Access::class)->settings($r->user())['timezone']);
+  $today=$clock->toDateString();
   $activities=DB::table('crm_activities')->where('user_id',$uid)->whereNull('completed_at');
   $schedule=[];
   foreach(['overdue'=>'<','today'=>'=','upcoming'=>'>'] as $key=>$operator){
    $query=(clone $activities)->where('scheduled_date',$operator,$today);
    $schedule[$key]=['count'=>(clone $query)->count(),'rows'=>$query->orderBy('scheduled_date')->orderBy('scheduled_time')->orderBy('id')->limit(5)->get()];
   }
+  $reminders=(clone $activities)->whereNotNull('reminder_minutes')->whereNotNull('scheduled_time')->where('scheduled_date','<=',$clock->addDay()->toDateString())->orderBy('scheduled_date')->orderBy('scheduled_time')->get()->filter(function($row)use($clock){return \Carbon\CarbonImmutable::parse($row->scheduled_date.' '.$row->scheduled_time,$clock->timezone)->subMinutes((int)$row->reminder_minutes)->lte($clock);});
+  $schedule['reminders']=['count'=>$reminders->count(),'rows'=>$reminders->take(5)];
   return response()->view('crm',compact('clientCount','taskCount','activeCount','sales','pipelines','pipeline','stages','total','days','events','schedule','today'))->header('Cache-Control','private, no-store');
  }
 }
