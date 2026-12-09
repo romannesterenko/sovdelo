@@ -119,4 +119,30 @@ class CrmShopTest extends TestCase {
   $this->actingAs($b)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
   $this->get("$base/$id/pages/{$pages[1]->id}")->assertNotFound();
  }
+ public function test_invoice_ocr_queues_pages_and_merges_only_after_all_finish():void {
+  config(['crm.enabled'=>true,'shop_ocr.driver'=>'ollama']);
+  \Illuminate\Support\Facades\Storage::fake('local');
+  \Illuminate\Support\Facades\Bus::fake();
+  $a=User::create(['name'=>'OCR Pilot','email'=>'ocr-pilot@example.com','password'=>'example-password-123']);
+  config(['shop_ocr.pilot_user_id'=>$a->id]);
+  $this->actingAs($a)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
+  $base='/crm/shop/invoices';
+  $id=$this->postJson($base,['documents'=>[\Illuminate\Http\UploadedFile::fake()->image('a.png',20,20),\Illuminate\Http\UploadedFile::fake()->image('b.png',30,30)]])->assertCreated()->json('id');
+  $this->postJson("$base/$id/recognize")->assertStatus(202);
+  $this->postJson("$base/$id/recognize")->assertStatus(202);
+  $jobs=\Illuminate\Support\Facades\Bus::dispatched(\App\Jobs\RecognizeInvoicePage::class);
+  $this->assertCount(2,$jobs);
+  \Illuminate\Support\Facades\Http::fake(['*'=>\Illuminate\Support\Facades\Http::response(['message'=>['content'=>json_encode(['items'=>[['name'=>'Товар','quantity'=>1,'price'=>10]],'document_total'=>20])]])]);
+  $ocr=app(\App\Services\Crm\InvoiceRecognition::class);
+  $jobs[0]->handle($ocr);
+  $this->assertDatabaseHas('crm_shop_invoices',['id'=>$id,'status'=>'processing','recognition'=>null]);
+  $jobs[1]->failed(new \RuntimeException('test'));
+  $this->assertDatabaseHas('crm_shop_invoices',['id'=>$id,'status'=>'ocr_failed']);
+  $this->postJson("$base/$id/recognize")->assertStatus(202);
+  $jobs=\Illuminate\Support\Facades\Bus::dispatched(\App\Jobs\RecognizeInvoicePage::class);
+  $this->assertCount(3,$jobs);$jobs[2]->handle($ocr);
+  $row=\Illuminate\Support\Facades\DB::table('crm_shop_invoices')->find($id);
+  $this->assertSame('recognized',$row->status);
+  $this->assertSame([1,2],array_column(json_decode($row->recognition,true)['items'],'source_page'));
+ }
 }

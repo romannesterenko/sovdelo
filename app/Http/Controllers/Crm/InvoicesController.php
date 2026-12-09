@@ -31,5 +31,18 @@ final class InvoicesController {
  public function page(Request $r,Access $a,int $id,int $page){$u=$this->owner($r,$a);abort_unless($this->rows($u)->where('id',$id)->exists(),404);$row=DB::table('crm_shop_invoice_pages')->where('invoice_id',$id)->where('id',$page)->first();abort_unless($row,404);return $this->download($row,$id.'-'.$page);}
  public function file(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$row=$this->rows($u)->where('id',$id)->first();abort_unless($row,404);return $this->download($row,(string)$id);}
  private function download($row,string $id){$disk=Storage::disk('local');abort_unless($disk->exists($row->path),404);$inline=$row->mime!=='application/pdf';return $disk->response($row->path,'invoice-'.$id.(['image/jpeg'=>'.jpg','image/png'=>'.png','application/pdf'=>'.pdf'][$row->mime]),['Content-Type'=>$row->mime,'Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff','Content-Security-Policy'=>"default-src 'none'; sandbox"],$inline?'inline':'attachment');}
- public function recognize(Request $r,Access $a,int $id,\App\Services\Crm\InvoiceRecognition $ocr){$u=$this->owner($r,$a);$row=$this->rows($u)->where('id',$id)->first();abort_unless($row,404);if(DB::table('crm_shop_invoice_pages')->where('invoice_id',$id)->count()>1)throw ValidationException::withMessages(['document'=>'Постраничное OCR появится в следующем обновлении.']);if($row->mime==='application/pdf')throw ValidationException::withMessages(['document'=>'Для распознавания пока загрузите страницу PDF как JPG или PNG.']);if(!in_array(config('shop_ocr.driver'),['ollama','openai'],true))throw ValidationException::withMessages(['document'=>'Движок распознавания не настроен администратором.']);try{$data=$ocr->recognize(Storage::disk('local')->get($row->path),$row->mime);$this->rows($u)->where('id',$id)->update(['recognition'=>json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),'status'=>'recognized','updated_at'=>now()]);}catch(\Throwable $e){throw ValidationException::withMessages(['document'=>'Не удалось распознать документ. Проверьте доступность и настройки движка.']);}return redirect('/crm/shop/purchases/new?invoice='.$id);}
+ public function recognize(Request $r,Access $a,int $id){
+  $u=$this->owner($r,$a);
+  $row=$this->rows($u)->where('id',$id)->first();abort_unless($row,404);
+  if(!\App\Services\Crm\InvoiceQueue::allowed($u))throw ValidationException::withMessages(['document'=>'Распознавание недоступно.']);
+  DB::transaction(function()use($u,$id){
+   $row=$this->rows($u)->where('id',$id)->lockForUpdate()->first();abort_unless($row,404);
+   if($row->purchase_id||$row->mime==='application/pdf'||$row->status==='recognized')throw ValidationException::withMessages(['document'=>'Документ недоступен для распознавания.']);
+   $pages=DB::table('crm_shop_invoice_pages')->where('invoice_id',$id)->whereIn('ocr_status',['pending','failed'])->get();
+   foreach($pages as $page){$token=(string)Str::uuid();DB::table('crm_shop_invoice_pages')->where('id',$page->id)->update(['ocr_status'=>'queued','ocr_token'=>$token,'updated_at'=>now()]);
+    \Illuminate\Support\Facades\Bus::dispatch((new \App\Jobs\RecognizeInvoicePage($u,$id,$page->id,$token))->onConnection('database-ocr')->onQueue('shop-ocr'));}
+   if($pages->isNotEmpty())$this->rows($u)->where('id',$id)->update(['status'=>'processing','updated_at'=>now()]);
+  });
+  return $r->expectsJson()?response()->json(['id'=>$id],202):redirect('/crm/shop/invoices');
+ }
 }
