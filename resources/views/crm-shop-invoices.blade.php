@@ -17,7 +17,7 @@
 </select></label><button class="client-action">Загрузить</button></form></section>
 <section class="shop-note"><h2>Загруженные документы</h2>
 @forelse($rows as $row)
-<div class="shop-form"><strong>{{ $row->name }}</strong><span>{{ $row->created_at }}</span><span>{{ ['recognized'=>'Распознано','processing'=>'Распознаётся','ocr_failed'=>'Есть ошибки распознавания','uploaded'=>'Загружено · ожидает OCR'][$row->status]??$row->status }}</span><a class="client-action" href="/crm/shop/invoices/{{ $row->id }}/file" target="_blank" rel="noopener">{{ $row->mime==='application/pdf'?'Скачать PDF':'Просмотреть фото' }}</a>
+<div class="shop-form invoice-card" data-invoice="{{ $row->id }}" data-status="{{ $row->status }}"><strong>{{ $row->name }}</strong><span>{{ $row->created_at }}</span><span>{{ ['recognized'=>'Распознано','processing'=>'Распознаётся','ocr_failed'=>'Есть ошибки распознавания','uploaded'=>'Загружено · ожидает OCR'][$row->status]??$row->status }}</span><a class="client-action" href="/crm/shop/invoices/{{ $row->id }}/file" target="_blank" rel="noopener">{{ $row->mime==='application/pdf'?'Скачать PDF':'Просмотреть фото' }}</a>
 @php($docPages=$pages->get($row->id,collect()))
 @if($docPages->count()>0)
 <span>Страниц: {{ $docPages->count() }}</span>
@@ -29,7 +29,9 @@
 @if($ocrAllowed && in_array($row->status,['uploaded','ocr_failed']))
 <form method="post" action="/crm/shop/invoices/{{ $row->id }}/recognize">@csrf<button class="client-action">{{ $row->status==='ocr_failed'?'Повторить неудачные страницы':'Распознать' }}</button></form>
 @endif
-@if($row->status==='processing')<a href="/crm/shop/invoices">Обновить прогресс</a>@endif
+@if($row->status==='processing')
+<div class="ocr-progress" aria-live="polite"><strong data-progress-text>Подключаемся к обработчику…</strong><progress max="{{ max(1,$docPages->count()) }}" value="{{ $docPages->where('ocr_status','recognized')->count() }}"></progress><div data-page-status></div><small data-progress-error></small><a class="client-action" data-review hidden href="/crm/shop/purchases/new?invoice={{ $row->id }}">Проверить позиции</a><form data-retry hidden method="post" action="/crm/shop/invoices/{{ $row->id }}/recognize">@csrf<button class="client-action">Повторить неудачные страницы</button></form></div>
+@endif
 @if($row->status==='recognized')
 <a href="/crm/shop/purchases/new?invoice={{ $row->id }}">Проверить позиции</a>
 @endif
@@ -41,4 +43,4 @@
 @empty
 <p>Накладных пока нет.</p>
 @endforelse
-{{ $rows->links() }}</section></main></div></body></html>
+{{ $rows->links() }}</section></main></div><script src="{{ asset('crm-shop-ocr-progress.js') }}" defer></script></body></html>

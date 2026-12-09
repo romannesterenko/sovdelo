@@ -118,6 +118,7 @@ class CrmShopTest extends TestCase {
   $this->postJson($base,['documents'=>$files()])->assertUnprocessable();
   $this->actingAs($b)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
   $this->get("$base/$id/pages/{$pages[1]->id}")->assertNotFound();
+  $this->getJson("$base/$id/progress")->assertNotFound();
  }
  public function test_invoice_ocr_queues_pages_and_merges_only_after_all_finish():void {
   config(['crm.enabled'=>true,'shop_ocr.driver'=>'ollama']);
@@ -134,7 +135,9 @@ class CrmShopTest extends TestCase {
   $this->assertCount(2,$jobs);
   \Illuminate\Support\Facades\Http::fake(['*'=>\Illuminate\Support\Facades\Http::response(['message'=>['content'=>json_encode(['items'=>[['name'=>'Товар','quantity'=>1,'price'=>10]],'document_total'=>20])]])]);
   $ocr=app(\App\Services\Crm\InvoiceRecognition::class);
+  $this->getJson("$base/$id/progress")->assertOk()->assertJsonPath("pages.0.ocr_status","queued");
   $jobs[0]->handle($ocr);
+  $this->getJson("$base/$id/progress")->assertOk()->assertJsonPath("pages.0.ocr_status","recognized")->assertJsonPath("status","processing");
   $this->assertDatabaseHas('crm_shop_invoices',['id'=>$id,'status'=>'processing','recognition'=>null]);
   $jobs[1]->failed(new \RuntimeException('test'));
   $this->assertDatabaseHas('crm_shop_invoices',['id'=>$id,'status'=>'ocr_failed']);
@@ -143,6 +146,7 @@ class CrmShopTest extends TestCase {
   $this->assertCount(3,$jobs);$jobs[2]->handle($ocr);
   $row=\Illuminate\Support\Facades\DB::table('crm_shop_invoices')->find($id);
   $this->assertSame('recognized',$row->status);
+  $this->getJson("$base/$id/progress")->assertOk()->assertJsonPath('status','recognized');
   $this->assertSame([1,2],array_column(json_decode($row->recognition,true)['items'],'source_page'));
  }
 }

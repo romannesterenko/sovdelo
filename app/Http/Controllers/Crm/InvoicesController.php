@@ -31,6 +31,11 @@ final class InvoicesController {
  public function page(Request $r,Access $a,int $id,int $page){$u=$this->owner($r,$a);abort_unless($this->rows($u)->where('id',$id)->exists(),404);$row=DB::table('crm_shop_invoice_pages')->where('invoice_id',$id)->where('id',$page)->first();abort_unless($row,404);return $this->download($row,$id.'-'.$page);}
  public function file(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$row=$this->rows($u)->where('id',$id)->first();abort_unless($row,404);return $this->download($row,(string)$id);}
  private function download($row,string $id){$disk=Storage::disk('local');abort_unless($disk->exists($row->path),404);$inline=$row->mime!=='application/pdf';return $disk->response($row->path,'invoice-'.$id.(['image/jpeg'=>'.jpg','image/png'=>'.png','application/pdf'=>'.pdf'][$row->mime]),['Content-Type'=>$row->mime,'Cache-Control'=>'private, no-store','X-Content-Type-Options'=>'nosniff','Content-Security-Policy'=>"default-src 'none'; sandbox"],$inline?'inline':'attachment');}
+ public function progress(Request $r,Access $a,int $id){
+  $u=$this->owner($r,$a);$row=$this->rows($u)->where('id',$id)->first();abort_unless($row,404);
+  $pages=DB::table('crm_shop_invoice_pages')->where('invoice_id',$id)->orderBy('position')->get(['position','ocr_status']);
+  return response()->json(['status'=>$row->status,'purchase_id'=>$row->purchase_id,'pages'=>$pages])->header('Cache-Control','private, no-store');
+ }
  public function recognize(Request $r,Access $a,int $id){
   $u=$this->owner($r,$a);
   $row=$this->rows($u)->where('id',$id)->first();abort_unless($row,404);
