@@ -133,7 +133,7 @@ class CrmShopTest extends TestCase {
   $this->postJson("$base/$id/recognize")->assertStatus(202);
   $jobs=\Illuminate\Support\Facades\Bus::dispatched(\App\Jobs\RecognizeInvoicePage::class);
   $this->assertCount(2,$jobs);
-  \Illuminate\Support\Facades\Http::fake(['*'=>\Illuminate\Support\Facades\Http::response(['message'=>['content'=>json_encode(['items'=>[['name'=>'Товар','quantity'=>1,'price'=>10]],'document_total'=>20])]])]);
+  \Illuminate\Support\Facades\Http::fake(['*'=>\Illuminate\Support\Facades\Http::response(['done'=>true,'done_reason'=>'stop','prompt_eval_count'=>2000,'eval_count'=>200,'message'=>['content'=>json_encode(['invoice_number'=>null,'invoice_date'=>null,'document_total'=>20,'items'=>[['supplier_sku'=>null,'name'=>'Товар','unit'=>null,'packages'=>null,'quantity'=>1,'price'=>10,'discount'=>null,'total'=>10]]])]])]);
   $ocr=app(\App\Services\Crm\InvoiceRecognition::class);
   $this->getJson("$base/$id/progress")->assertOk()->assertJsonPath("pages.0.ocr_status","queued");
   $jobs[0]->handle($ocr);
