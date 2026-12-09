@@ -42,4 +42,27 @@ class CrmShopTest extends TestCase {
   $this->get('/crm/shop/settings?section=payment')->assertOk()->assertSee('Наличные');
   $this->assertDatabaseHas('crm_shop_directories',['id'=>$id,'active'=>false,'version'=>2]);
  }
+ public function test_suppliers_are_private_versioned_and_archivable(): void {
+  config(['crm.enabled'=>true]);
+  $a=User::create(['name'=>'Supplier A','email'=>'supplier-a@example.com','password'=>'example-password-123']);
+  $b=User::create(['name'=>'Supplier B','email'=>'supplier-b@example.com','password'=>'example-password-123']);
+  $base='/crm/shop/suppliers';
+  $this->actingAs($a)->get($base)->assertNotFound();
+  $this->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
+  $id=$this->postJson($base,['name'=>'Wholesale A','active'=>true])->assertCreated()->json('id');
+  $this->get($base)->assertOk()->assertSee('Wholesale A');
+  $this->get($base.'?q=missing')->assertOk()->assertDontSee('Wholesale A');
+  $this->get("$base/$id")->assertOk()->assertSee('Wholesale A');
+  $this->postJson($base,['name'=>'Wholesale A','active'=>true])->assertUnprocessable();
+  $this->putJson("$base/$id",['name'=>'Wholesale A','active'=>false,'version'=>1])->assertOk();
+  $this->putJson("$base/$id",['name'=>'Wholesale A','active'=>true,'version'=>1])->assertStatus(409);
+  $this->get($base)->assertOk()->assertDontSee('Wholesale A');
+  $this->get($base.'?status=archived')->assertOk()->assertSee('Wholesale A');
+  $this->actingAs($b)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
+  $this->get("$base/$id")->assertNotFound();
+  $this->putJson("$base/$id",['name'=>'Foreign','active'=>true,'version'=>2])->assertNotFound();
+  $this->actingAs($a)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>false])->assertOk();
+  $this->get("$base/$id")->assertNotFound();
+  $this->assertDatabaseHas('crm_shop_suppliers',['id'=>$id,'active'=>false,'version'=>2]);
+ }
 }

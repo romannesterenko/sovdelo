@@ -61,6 +61,11 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::delete('/clients/{id}/contacts/{contact}', [\App\Http\Controllers\Crm\ContactsController::class,'delete'])->whereNumber(['id','contact']);
  Route::get('/shop', [\App\Http\Controllers\Crm\ShopController::class,'index']);
  $shop=\App\Http\Controllers\Crm\ShopController::class;
+ $suppliers=\App\Http\Controllers\Crm\SuppliersController::class;
+ Route::get('/shop/suppliers',[$suppliers,'index']);
+ Route::get('/shop/suppliers/{id}',[$suppliers,'show'])->whereNumber('id');
+ Route::post('/shop/suppliers',[$suppliers,'save']);
+ Route::put('/shop/suppliers/{id}',[$suppliers,'save'])->whereNumber('id');
  Route::get('/shop/settings',[$shop,'settings']);
  Route::put('/shop/settings/numbering',[$shop,'numbering']);
  Route::post('/shop/settings/{kind}',[$shop,'save']);
