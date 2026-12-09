@@ -19,4 +19,27 @@ class CrmShopTest extends TestCase {
   $this->putJson('/crm/settings',['enabled'=>false,'shop_enabled'=>true])->assertOk();
   $this->get('/crm/shop')->assertNotFound();
  }
+ public function test_shop_directories_are_private_versioned_and_preserved(): void {
+  config(['crm.enabled'=>true]);
+  $a=User::create(['name'=>'A','email'=>'a-shop@example.com','password'=>'example-password-123']);
+  $b=User::create(['name'=>'B','email'=>'b-shop@example.com','password'=>'example-password-123']);
+  $this->actingAs($a)->get('/crm/shop/settings')->assertNotFound();
+  $this->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
+  $this->get('/crm/shop/settings')->assertOk()->assertSee('Торговые точки');
+  $base='/crm/shop/settings/payment';
+  $id=$this->postJson($base,['name'=>'Наличные','active'=>true])->assertCreated()->json('id');
+  $this->postJson($base,['name'=>'Наличные','active'=>true])->assertUnprocessable();
+  $this->putJson("$base/$id",['name'=>'Наличные','active'=>false,'version'=>1])->assertOk();
+  $this->putJson("$base/$id",['name'=>'Наличные','active'=>true,'version'=>1])->assertStatus(409);
+  $this->putJson('/crm/shop/settings/numbering',['sale_prefix'=>'S','order_prefix'=>'O','purchase_prefix'=>'P'])->assertOk();
+  $this->actingAs($b)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
+  $this->get('/crm/shop/settings?section=payment')->assertOk()->assertDontSee('Наличные');
+  $this->putJson("$base/$id",['name'=>'Чужая','active'=>true,'version'=>2])->assertNotFound();
+  $this->get('/crm/shop/settings?section=numbering')->assertOk()->assertSee('SALE');
+  $this->actingAs($a)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>false])->assertOk();
+  $this->postJson($base,['name'=>'Карта','active'=>true])->assertNotFound();
+  $this->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
+  $this->get('/crm/shop/settings?section=payment')->assertOk()->assertSee('Наличные');
+  $this->assertDatabaseHas('crm_shop_directories',['id'=>$id,'active'=>false,'version'=>2]);
+ }
 }
