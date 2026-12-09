@@ -4,8 +4,8 @@
 @foreach($errors->all() as $error)
 <p role="alert">{{ $error }}</p>
 @endforeach
-<section class="shop-note"><h2>Загрузить оригинал</h2><p>PDF, JPG, PNG до 10 МБ. Распознавание фотографий: {{ config('shop_ocr.driver') }}.</p><form method="post" action="/crm/shop/invoices" enctype="multipart/form-data" class="shop-form">@csrf
-<label>Документ<input type="file" name="document" accept="application/pdf,image/jpeg,image/png" required></label><label>Поставщик<select name="supplier_id"><option value="">Не выбран</option>
+<section class="shop-note"><h2>Загрузить оригинал</h2><p>Один PDF или несколько JPG/PNG (до 10 файлов, 10 МБ каждый, 30 МБ суммарно). Распознавание фотографий: {{ config('shop_ocr.driver') }}.</p><form method="post" action="/crm/shop/invoices" enctype="multipart/form-data" class="shop-form">@csrf
+<label>PDF или фотографии в порядке страниц<input type="file" name="documents[]" accept="image/jpeg,image/png" multiple></label><label>Или один PDF<input type="file" name="document" accept="application/pdf"></label><label>Поставщик<select name="supplier_id"><option value="">Не выбран</option>
 @foreach($suppliers as $s)
 <option value="{{ $s->id }}" @selected(old('supplier_id')==$s->id)>{{ $s->name }}</option>
 @endforeach
@@ -17,7 +17,14 @@
 <section class="shop-note"><h2>Загруженные документы</h2>
 @forelse($rows as $row)
 <div class="shop-form"><strong>{{ $row->name }}</strong><span>{{ $row->created_at }}</span><span>{{ $row->status==='recognized'?'Распознано':'Загружено · ожидает OCR' }}</span><a class="client-action" href="/crm/shop/invoices/{{ $row->id }}/file" target="_blank" rel="noopener">{{ $row->mime==='application/pdf'?'Скачать PDF':'Просмотреть фото' }}</a>
-@if(!$row->purchase_id && $row->mime!=='application/pdf')
+@php($docPages=$pages->get($row->id,collect()))
+@if($docPages->count()>1)
+<span>Страниц: {{ $docPages->count() }} · OCR в следующем обновлении</span>
+@foreach($docPages as $page)
+<a href="/crm/shop/invoices/{{ $row->id }}/pages/{{ $page->id }}" target="_blank" rel="noopener">Лист {{ $page->position }} — {{ $page->name }}</a>
+@endforeach
+@endif
+@if($docPages->count()<=1 && !$row->purchase_id && $row->mime!=='application/pdf')
 <form method="post" action="/crm/shop/invoices/{{ $row->id }}/recognize">@csrf<button class="client-action">{{ $row->status==='recognized'?'Распознать повторно':'Распознать' }}</button></form>
 @if($row->status==='recognized')
 <a href="/crm/shop/purchases/new?invoice={{ $row->id }}">Проверить позиции</a>

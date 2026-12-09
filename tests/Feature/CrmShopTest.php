@@ -102,4 +102,21 @@ class CrmShopTest extends TestCase {
   $this->actingAs($a)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>false])->assertOk();
   $this->get("$base/$id/file")->assertNotFound();
  }
+ public function test_multi_photo_invoice_is_ordered_private_and_not_partially_recognized():void {
+  config(['crm.enabled'=>true]);
+  \Illuminate\Support\Facades\Storage::fake('local');
+  $a=User::create(['name'=>'Pages A','email'=>'pages-a@example.com','password'=>'example-password-123']);
+  $b=User::create(['name'=>'Pages B','email'=>'pages-b@example.com','password'=>'example-password-123']);
+  $this->actingAs($a)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
+  $base='/crm/shop/invoices';
+  $files=fn()=>[\Illuminate\Http\UploadedFile::fake()->image('first.png',20,20),\Illuminate\Http\UploadedFile::fake()->image('second.png',30,30)];
+  $id=$this->postJson($base,['documents'=>$files()])->assertCreated()->json('id');
+  $pages=\Illuminate\Support\Facades\DB::table('crm_shop_invoice_pages')->where('invoice_id',$id)->orderBy('position')->get();
+  $this->assertCount(2,$pages);$this->assertSame('first.png',$pages[0]->name);$this->assertSame('second.png',$pages[1]->name);
+  $this->get("$base/$id/pages/{$pages[1]->id}")->assertOk();
+  $this->postJson("$base/$id/recognize")->assertUnprocessable();
+  $this->postJson($base,['documents'=>$files()])->assertUnprocessable();
+  $this->actingAs($b)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
+  $this->get("$base/$id/pages/{$pages[1]->id}")->assertNotFound();
+ }
 }
