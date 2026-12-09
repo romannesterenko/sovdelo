@@ -70,6 +70,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::get('/shop/invoices',[$invoices,'index']);
  Route::post('/shop/invoices',[$invoices,'upload']);
  Route::get('/shop/invoices/{id}/file',[$invoices,'file'])->whereNumber('id');
+ Route::post('/shop/invoices/{id}/recognize',[$invoices,'recognize'])->whereNumber('id');
  $purchases=\App\Http\Controllers\Crm\PurchasesController::class;
  Route::get('/shop/purchases',[$purchases,'index']);
  Route::get('/shop/purchases/new',[$purchases,'form']);

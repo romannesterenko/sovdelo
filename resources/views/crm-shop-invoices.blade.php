@@ -4,7 +4,7 @@
 @foreach($errors->all() as $error)
 <p role="alert">{{ $error }}</p>
 @endforeach
-<section class="shop-note"><h2>Загрузить оригинал</h2><p>PDF, JPG, PNG до 10 МБ. Распознавание будет подключено следующим этапом.</p><form method="post" action="/crm/shop/invoices" enctype="multipart/form-data" class="shop-form">@csrf
+<section class="shop-note"><h2>Загрузить оригинал</h2><p>PDF, JPG, PNG до 10 МБ. Распознавание фотографий: {{ config('shop_ocr.driver') }}.</p><form method="post" action="/crm/shop/invoices" enctype="multipart/form-data" class="shop-form">@csrf
 <label>Документ<input type="file" name="document" accept="application/pdf,image/jpeg,image/png" required></label><label>Поставщик<select name="supplier_id"><option value="">Не выбран</option>
 @foreach($suppliers as $s)
 <option value="{{ $s->id }}" @selected(old('supplier_id')==$s->id)>{{ $s->name }}</option>
@@ -16,7 +16,13 @@
 </select></label><button class="client-action">Загрузить</button></form></section>
 <section class="shop-note"><h2>Загруженные документы</h2>
 @forelse($rows as $row)
-<div class="shop-form"><strong>{{ $row->name }}</strong><span>{{ $row->created_at }}</span><span>Загружено · ожидает OCR</span><a class="client-action" href="/crm/shop/invoices/{{ $row->id }}/file" target="_blank" rel="noopener">{{ $row->mime==='application/pdf'?'Скачать PDF':'Просмотреть фото' }}</a>
+<div class="shop-form"><strong>{{ $row->name }}</strong><span>{{ $row->created_at }}</span><span>{{ $row->status==='recognized'?'Распознано':'Загружено · ожидает OCR' }}</span><a class="client-action" href="/crm/shop/invoices/{{ $row->id }}/file" target="_blank" rel="noopener">{{ $row->mime==='application/pdf'?'Скачать PDF':'Просмотреть фото' }}</a>
+@if(!$row->purchase_id && $row->mime!=='application/pdf')
+<form method="post" action="/crm/shop/invoices/{{ $row->id }}/recognize">@csrf<button class="client-action">{{ $row->status==='recognized'?'Распознать повторно':'Распознать' }}</button></form>
+@if($row->status==='recognized')
+<a href="/crm/shop/purchases/new?invoice={{ $row->id }}">Проверить позиции</a>
+@endif
+@endif
 @if($row->purchase_id)
 <a href="/crm/shop/purchases/{{ $row->purchase_id }}">Закупка #{{ $row->purchase_id }}</a>
 @endif
