@@ -59,6 +59,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::post('/clients/{id}/contacts', [\App\Http\Controllers\Crm\ContactsController::class,'save'])->whereNumber('id');
  Route::put('/clients/{id}/contacts/{contact}', [\App\Http\Controllers\Crm\ContactsController::class,'save'])->whereNumber(['id','contact']);
  Route::delete('/clients/{id}/contacts/{contact}', [\App\Http\Controllers\Crm\ContactsController::class,'delete'])->whereNumber(['id','contact']);
+ Route::get('/shop', [\App\Http\Controllers\Crm\ShopController::class,'index']);
  Route::get('/preferences', [\App\Http\Controllers\Crm\SettingsController::class,'page']);
  Route::get('/settings', [\App\Http\Controllers\Crm\SettingsController::class,'show']);
  Route::put('/settings', [\App\Http\Controllers\Crm\SettingsController::class,'update']);

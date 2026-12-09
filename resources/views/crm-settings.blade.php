@@ -5,6 +5,7 @@
 @if($errors->any())<div role="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
 <article><form method="post" action="/crm/settings">@csrf @method('PUT')
 <label class="crm-toggle"><input type="hidden" name="enabled" value="0"><input type="checkbox" name="enabled" value="1" @checked(old('enabled',$settings['enabled']))> Включить CRM</label><p>Отключение скрывает CRM, но не удаляет данные. Повторное включение доступно в профиле задачника.</p>
+<label class="crm-toggle"><input type="hidden" name="shop_enabled" value="0"><input type="checkbox" name="shop_enabled" value="1" @checked(old('shop_enabled',$settings['shop_enabled']))> Включить магазин</label><p>Розница, онлайн-заказы и услуги. Отключение не удаляет данные.</p>
 <label>Название компании<input name="company_name" maxlength="160" value="{{ old('company_name',$settings['company_name']) }}"></label>
 <label>Основная валюта<select name="currency">@foreach(['RUB','USD','EUR','CNY','KZT','UAH','BYN'] as $currency)<option @selected(old('currency',$settings['currency'])===$currency)>{{ $currency }}</option>@endforeach</select></label>
 <label>Часовой пояс<select name="timezone">@foreach($zones as $zone)<option @selected(old('timezone',$settings['timezone'])===$zone)>{{ $zone }}</option>@endforeach</select></label>
