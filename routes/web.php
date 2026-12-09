@@ -79,6 +79,8 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::get('/shop/purchases/{id}',[$purchases,'form'])->whereNumber('id');
  Route::post('/shop/purchases',[$purchases,'save']);
  Route::put('/shop/purchases/{id}',[$purchases,'save'])->whereNumber('id');
+ Route::get('/shop/purchases/{id}/catalog',[$purchases,'catalogPreview'])->whereNumber('id');
+ Route::post('/shop/purchases/{id}/catalog',[$purchases,'catalogCreate'])->whereNumber('id');
  Route::put('/shop/purchases/{id}/status',[$purchases,'status'])->whereNumber('id');
  Route::get('/shop/settings',[$shop,'settings']);
  Route::put('/shop/settings/numbering',[$shop,'numbering']);

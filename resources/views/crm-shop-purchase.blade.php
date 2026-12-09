@@ -1,6 +1,8 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Закупка — СовДело</title><link rel="stylesheet" href="{{ asset('crm-shell.css') }}"><link rel="stylesheet" href="{{ asset('crm-shop.css') }}"></head><body class="crm-page">
 @include('crm-navigation')
 <main class="crm-shop purchase-workspace"><div class="heading"><h1>{{ $purchase->number ?? 'Новая закупка' }}</h1><a class="client-action" href="/crm/shop/purchases">К закупкам</a></div>
+@if(session('catalog_created'))<p role="status">Создано товаров: {{ session('catalog_created') }}</p>@endif
+@if($purchase && $purchase->status==='draft')<section class="shop-note"><a class="client-action" href="/crm/shop/purchases/{{ $purchase->id }}/catalog">Создать товары каталога</a><p>Используются сохранённые позиции и розничные цены. Перед переходом сохраните изменения черновика.</p></section>@endif
 @foreach($errors->all() as $error)<p role="alert">{{ $error }}</p>@endforeach
 @php($editable = !$purchase || $purchase->status==='draft')
 <form method="post" action="/crm/shop/purchases{{ $purchase ? '/'.$purchase->id : '' }}">@csrf
