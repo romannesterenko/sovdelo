@@ -84,4 +84,22 @@ class CrmShopTest extends TestCase {
   $this->get("$base/$id")->assertNotFound();
   $this->postJson($base,$data)->assertUnprocessable();
  }
+ public function test_invoice_upload_is_private_and_deduplicated():void {
+  config(['crm.enabled'=>true]);
+  \Illuminate\Support\Facades\Storage::fake('local');
+  $a=User::create(['name'=>'Invoice A','email'=>'invoice-a@example.com','password'=>'example-password-123']);
+  $b=User::create(['name'=>'Invoice B','email'=>'invoice-b@example.com','password'=>'example-password-123']);
+  $this->actingAs($a)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
+  $base='/crm/shop/invoices';
+  $this->get($base)->assertOk();
+  $file=fn()=>\Illuminate\Http\UploadedFile::fake()->createWithContent('invoice.pdf',"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF");
+  $id=$this->postJson($base,['document'=>$file()])->assertCreated()->json('id');
+  $this->postJson($base,['document'=>$file()])->assertUnprocessable();
+  $this->get("$base/$id/file")->assertOk();
+  $this->actingAs($b)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
+  $this->get("$base/$id/file")->assertNotFound();
+  $this->get($base)->assertOk()->assertDontSee('invoice.pdf');
+  $this->actingAs($a)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>false])->assertOk();
+  $this->get("$base/$id/file")->assertNotFound();
+ }
 }

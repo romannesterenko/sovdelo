@@ -66,6 +66,10 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::get('/shop/suppliers/{id}',[$suppliers,'show'])->whereNumber('id');
  Route::post('/shop/suppliers',[$suppliers,'save']);
  Route::put('/shop/suppliers/{id}',[$suppliers,'save'])->whereNumber('id');
+ $invoices=\App\Http\Controllers\Crm\InvoicesController::class;
+ Route::get('/shop/invoices',[$invoices,'index']);
+ Route::post('/shop/invoices',[$invoices,'upload']);
+ Route::get('/shop/invoices/{id}/file',[$invoices,'file'])->whereNumber('id');
  $purchases=\App\Http\Controllers\Crm\PurchasesController::class;
  Route::get('/shop/purchases',[$purchases,'index']);
  Route::get('/shop/purchases/new',[$purchases,'form']);
