@@ -65,4 +65,23 @@ class CrmShopTest extends TestCase {
   $this->get("$base/$id")->assertNotFound();
   $this->assertDatabaseHas('crm_shop_suppliers',['id'=>$id,'active'=>false,'version'=>2]);
  }
+ public function test_purchase_draft_totals_duplicates_and_isolation(): void {
+  config(['crm.enabled'=>true]);
+  $a=User::create(['name'=>'Purchase A','email'=>'purchase-a@example.com','password'=>'example-password-123']);
+  $b=User::create(['name'=>'Purchase B','email'=>'purchase-b@example.com','password'=>'example-password-123']);
+  $this->actingAs($a)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
+  $supplier=$this->postJson('/crm/shop/suppliers',['name'=>'Supplier','active'=>true])->assertCreated()->json('id');
+  $point=$this->postJson('/crm/shop/settings/point',['name'=>'Shop','active'=>true])->assertCreated()->json('id');
+  $base='/crm/shop/purchases';
+  $data=['supplier_id'=>$supplier,'point_id'=>$point,'invoice_number'=>'20791','invoice_date'=>'2026-12-03','extra'=>10,'items'=>[['name'=>'Paper','unit'=>'pcs','supplier_sku'=>'369/1','packages'=>1,'quantity'=>48,'price'=>19.50,'discount'=>0]]];
+  $id=$this->postJson($base,$data)->assertCreated()->json('id');
+  $this->assertDatabaseHas('crm_shop_purchases',['id'=>$id,'total'=>946,'status'=>'draft']);
+  $this->postJson($base,$data)->assertUnprocessable();
+  $this->get("$base/$id")->assertOk()->assertSee('369/1');
+  $this->putJson("$base/$id/status",['version'=>1,'status'=>'ordered'])->assertOk();
+  $this->putJson("$base/$id",$data+['version'=>1])->assertStatus(409);
+  $this->actingAs($b)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
+  $this->get("$base/$id")->assertNotFound();
+  $this->postJson($base,$data)->assertUnprocessable();
+ }
 }

@@ -5,10 +5,10 @@
 @foreach([['deal','Розничные продажи','Продажи в торговой точке'],['link','Онлайн-продажи','Ручная регистрация заказов, доставка и оплата'],['settings','Услуги','Настройка телефонов, перенос данных и другие работы'],['box','Склад','Остатки, приёмка и инвентаризация'],['users','Закупки и поставщики','Закупочные цены и поставки'],['chart','Прибыль','Выручка, себестоимость и расходы']] as [$icon,$title,$description])
 <article><svg aria-hidden="true"><use href="#i-{{ $icon }}"/></svg><h2>{{ $title }}</h2><p>{{ $description }}</p>
 @if($icon==='users')
-<a class="client-action" href="/crm/shop/suppliers">Поставщики</a>
+<a class="client-action" href="/crm/shop/purchases">Закупки</a> <a class="client-action" href="/crm/shop/suppliers">Поставщики</a>
 @else
 <small>В разработке</small>
 @endif
 </article>
 @endforeach
-</section><article class="shop-note"><h2>Общий каталог</h2><p>Товары и услуги используются из существующего каталога CRM. Торговые операции пока не регистрируются.</p><a class="client-action" href="/crm/catalog">Открыть каталог</a></article></main></div></body></html>
+</section><article class="shop-note"><h2>Общий каталог</h2><p>Товары и услуги используются из существующего каталога CRM. Закупки регистрируются отдельно; склад и финансы подключаются позже.</p><a class="client-action" href="/crm/catalog">Открыть каталог</a></article></main></div></body></html>
