@@ -96,6 +96,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::put('/shop/settings/numbering',[$shop,'numbering']);
  Route::post('/shop/settings/{kind}',[$shop,'save']);
  Route::put('/shop/settings/{kind}/{id}',[$shop,'save'])->whereNumber('id');
+ Route::get('/marketplaces',[\App\Http\Controllers\Crm\MarketplaceController::class,'index']);
  Route::get('/preferences', [\App\Http\Controllers\Crm\SettingsController::class,'page']);
  Route::get('/settings', [\App\Http\Controllers\Crm\SettingsController::class,'show']);
  Route::put('/settings', [\App\Http\Controllers\Crm\SettingsController::class,'update']);

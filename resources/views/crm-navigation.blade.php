@@ -17,4 +17,7 @@ $icons=['search'=>'M21 21l-5-5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0','phone'=>'M
 @endif
 @endforeach
 @if(app(\App\Services\Crm\Access::class)->settings(auth()->user())['shop_enabled'])<a href="/crm/shop" @if(request()->is('crm/shop*')) aria-current="page" @endif><svg><use href="#i-box"/></svg>Магазин</a>
-@endif<a href="/crm/preferences"><svg><use href="#i-settings"/></svg>Настройки</a></nav><div class="version">СовДело CRM<small>CRM · β</small></div></aside>
+@endif@if(app(\App\Services\Crm\Access::class)->settings(auth()->user())['marketplace_enabled'])
+<a href="/crm/marketplaces" @if(request()->is('crm/marketplaces*')) aria-current="page" @endif><svg><use href="#i-box"/></svg>Маркетплейсы</a>
+@endif
+<a href="/crm/preferences"><svg><use href="#i-settings"/></svg>Настройки</a></nav><div class="version">СовДело CRM<small>CRM · β</small></div></aside>
