@@ -86,3 +86,9 @@ Route::prefix('v1/manager')->withoutMiddleware(EnsureFrontendRequestsAreStateful
 
 Route::post('/v1/manager/oauth/token',[\App\Http\Controllers\ManagerOAuthController::class,'token'])->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)->middleware('throttle:20,1');
 Route::match(['get','post'],'/v1/manager/mcp',[\App\Http\Controllers\Api\ManagerMcpController::class,'handle'])->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)->middleware('throttle:120,1,mcp:');
+
+Route::prefix('marketplaces')->withoutMiddleware(EnsureFrontendRequestsAreStateful::class)->middleware('throttle:60,1')->group(function(){
+ $c=\App\Http\Controllers\Api\MarketplaceController::class;
+ Route::get('/me',[$c,'me']); Route::get('/settings',[$c,'settings']);
+ Route::get('/clients',[$c,'clients']); Route::post('/clients',[$c,'createClient']); Route::post('/orders',[$c,'order']);
+});
