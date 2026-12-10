@@ -1,16 +1,8 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Магазин — СовДело CRM</title><link rel="stylesheet" href="{{ asset('crm-shell.css') }}"><link rel="stylesheet" href="{{ asset('crm-shop.css') }}"></head><body class="crm-page">
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Магазин — СовДело CRM</title><link rel="stylesheet" href="{{ asset('crm-shell.css') }}"><link rel="stylesheet" href="{{ asset('crm-shop.css') }}"><link rel="stylesheet" href="{{ asset('crm-shop-workspace.css').'?v=63crm-a.4' }}"></head><body class="crm-page">
 @include('crm-navigation')
-<main class="crm-shop"><div class="heading"><div><h1>Магазин</h1><p>Розничная торговля, онлайн-заказы и услуги</p></div><a class="client-action" href="/crm/shop/settings">Настройки</a></div>
-<section class="shop-grid" aria-label="Направления магазина">
-@foreach([['deal','Розничные продажи','Продажи в торговой точке'],['link','Онлайн-продажи','Ручная регистрация заказов, доставка и оплата'],['settings','Услуги','Настройка телефонов, перенос данных и другие работы'],['box','Склад','Остатки, приёмка и инвентаризация'],['users','Закупки и поставщики','Закупочные цены и поставки'],['chart','Прибыль','Выручка, себестоимость и расходы']] as [$icon,$title,$description])
-<article><svg aria-hidden="true"><use href="#i-{{ $icon }}"/></svg><h2>{{ $title }}</h2><p>{{ $description }}</p>
-@if($icon==='deal')
-<a class="client-action" href="/crm/shop/sales/new">Новая продажа</a> <a class="client-action" href="/crm/shop/sales">История</a>
-@elseif($icon==='users')
-<a class="client-action" href="/crm/shop/purchases">Закупки</a> <a class="client-action" href="/crm/shop/suppliers">Поставщики</a>
-@else
-<small>В разработке</small>
-@endif
-</article>
-@endforeach
-</section><article class="shop-note"><h2>Общий каталог</h2><p>Товары и услуги используются из существующего каталога CRM. Закупки регистрируются отдельно; склад и финансы подключаются позже.</p><a class="client-action" href="/crm/catalog">Открыть каталог</a></article></main></div></body></html>
+<main class="crm-shop shop-home">
+<div class="heading"><div><h1>Магазин</h1><p>Рабочий центр торговли · {{ \Carbon\Carbon::parse($today)->format('d.m.Y') }}</p></div><a href="/crm/shop/settings">Настройки магазина</a></div>
+<section class="shop-hero"><div><h2>Розничные продажи</h2><p>Добавьте товары, примите оплату и зарегистрируйте продажу.</p><div class="shop-actions">@if($hasPoint)<a class="client-action shop-primary" href="/crm/shop/sales/new">+ Новая продажа</a>@else<a class="client-action" href="/crm/shop/settings">Добавить торговую точку</a>@endif <a class="shop-secondary" href="/crm/shop/sales">История продаж</a></div></div></section>
+<section class="shop-today"><h2>Сегодня</h2>@forelse($stats as $currency=>$group)<div class="shop-metrics">@foreach([['Выручка',number_format($group->sum('revenue'),2,',',' ').' '.$currency],['Продаж',$group->sum('count')],['Наличные',number_format($group->where('payment','cash')->sum('revenue'),2,',',' ')],['Карта и перевод',number_format($group->whereIn('payment',['card','transfer'])->sum('revenue'),2,',',' ')]] as [$label,$value])<div><small>{{ $label }}</small><strong>{{ $value }}</strong></div>@endforeach</div>@empty<p>Сегодня ещё нет проведённых продаж.</p>@endforelse</section>
+<div class="shop-work-grid"><section class="shop-panel"><h2>Последние продажи</h2>@forelse($recent as $sale)<a class="shop-recent" href="/crm/shop/sales/{{ $sale->id }}"><span>{{ $sale->number }}<small>{{ $sale->point_name }}</small></span><strong>{{ number_format($sale->total,2,',',' ') }} {{ $sale->currency }}</strong></a>@empty<p>Здесь появятся сегодняшние продажи.</p>@endforelse<a class="shop-secondary" href="/crm/shop/sales">Все продажи</a></section><section class="shop-panel"><h2>Управление магазином</h2><a class="shop-link" href="/crm/catalog">Товары и цены <span>→</span></a><a class="shop-link" href="/crm/shop/purchases">Закупки <span>→</span></a><a class="shop-link" href="/crm/shop/suppliers">Поставщики <span>→</span></a></section></div>
+<details class="shop-panel shop-future"><summary>Другие направления — в разработке</summary><p>Онлайн-продажи · Услуги · Склад · Прибыль</p></details></main></div></body></html>
