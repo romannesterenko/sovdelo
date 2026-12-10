@@ -3,14 +3,34 @@
 <body class="crm-page">
 @include('crm-navigation')
 <main class="crm-live-dashboard"><div class="heading"><div><h1>Главная</h1><p>Обзор бизнеса и ключевые показатели</p></div><form method="get" action="/crm" class="client-filters"><label>Воронка <select name="pipeline">@foreach($pipelines as $p)<option value="{{ $p->id }}" @selected($p->id==$pipeline?->id)>{{ $p->name }}</option>@endforeach</select></label><button class="client-action" @disabled(!$pipeline)>Показать</button></form></div>
+<section class="crm-finance-summary" aria-label="Финансы"><div class="crm-finance-summary-head"><h2>Финансы бизнеса · {{ $financePeriod }}</h2><a class="quick-link" href="/crm/finance?period={{ $financePeriod }}">Открыть финансы</a></div>
+@forelse($finance as $f)<div class="crm-finance-summary-grid">@foreach([['Поступления',$f->income],['Расходы',$f->expense],['Денежный результат',$f->net],['Прогноз месяца',$f->forecast]] as [$label,$value])<div><small>{{ $label }}</small><strong>{{ number_format($value,2,',',' ') }} {{ $f->currency }}</strong></div>@endforeach</div>@empty<p>Нет денежных операций за текущий месяц.</p>@endforelse
+@foreach($financeDebts as $d)<div class="crm-finance-summary-grid crm-finance-debts"><div><small>К получению · все счета</small><strong>{{ number_format($d->outstanding,2,',',' ') }} {{ $d->currency }}</strong></div><div><small>Просрочено</small><strong>{{ number_format($d->overdue,2,',',' ') }} {{ $d->currency }}</strong></div></div>@endforeach
+<h3>Продажи товаров и услуг</h3>
+@forelse($shopRevenue as $row)
+<div class="crm-finance-summary-grid">
+@foreach([['Выручка магазина',$row->revenue],['Товары',$row->products],['Услуги',$row->services]] as [$label,$value])
+<div><small>{{ $label }}</small><strong>{{ number_format($value,2,',',' ') }} {{ $row->currency }}</strong></div>
+@endforeach
+<div><small>Чистая прибыль</small><strong>Не рассчитана</strong><small>Нет полной себестоимости и классификации расходов</small></div>
+</div>
+@empty
+<p>Нет продаж магазина за текущий месяц.</p>
+@endforelse
+<p>Продажи показаны отдельно: не суммируются с денежными операциями, пока не настроена сверка источников.</p>
+<h3>Запланированные расходы месяца</h3>
+@forelse($plannedExpenses as $entry)
+<div class="crm-budget-row"><span>{{ $entry->entry_date }} · {{ $entry->title }}</span><strong>{{ number_format($entry->amount,2,',',' ') }} {{ $entry->currency }}</strong></div>
+@empty
+<p>Нет запланированных расходов.</p>
+@endforelse
+<p><a class="quick-link" href="/crm/finance?period={{ $financePeriod }}#cash">Добавить доход или расход</a></p>
+<p>Прогноз = фактический денежный результат + неподтверждённые планы текущего месяца. Не остаток на счёте и не бухгалтерская прибыль.</p></section>
 <div class="dashboard"><div class="primary"><section class="metrics" aria-label="Показатели">
 @foreach([['users','Клиенты',$clientCount,'/crm/clients','Активные клиенты'],['deal','Активные сделки',$activeCount,'/crm/deals','Все воронки'],['check','Связанные задачи',$taskCount,'/crm/clients','Уникальные активные задачи']] as [$icon,$label,$count,$url,$hint])
 <article class="metric"><a class="metric-link" href="{{ $url }}"><div class="metric-icon"><svg><use href="#i-{{ $icon }}"/></svg></div><div><h2>{{ $label }}</h2><strong>{{ $count }}</strong><small>{{ $hint }}</small></div></a></article>@endforeach
 <article class="metric"><a class="metric-link" href="/crm/deals"><div class="metric-icon"><svg><use href="#i-wallet"/></svg></div><div><h2>Успешные сделки</h2>@forelse($sales as $sale)<strong class="sales-value">{{ number_format($sale->total,2,',',' ') }} {{ $sale->currency }}</strong>@empty<strong>0</strong>@endforelse<small>Сумма продаж, не оплаты</small></div></a></article></section>
-<section class="crm-finance-summary" aria-label="Финансы"><div class="crm-finance-summary-head"><h2>Финансы · {{ $financePeriod }}</h2><a class="quick-link" href="/crm/finance?period={{ $financePeriod }}">Открыть финансы</a></div>
-@forelse($finance as $f)<div class="crm-finance-summary-grid">@foreach([['Поступления',$f->income],['Расходы',$f->expense],['Денежный результат',$f->net],['Прогноз месяца',$f->forecast]] as [$label,$value])<div><small>{{ $label }}</small><strong>{{ number_format($value,2,',',' ') }} {{ $f->currency }}</strong></div>@endforeach</div>@empty<p>Нет денежных операций за текущий месяц.</p>@endforelse
-@foreach($financeDebts as $d)<div class="crm-finance-summary-grid crm-finance-debts"><div><small>К получению · все счета</small><strong>{{ number_format($d->outstanding,2,',',' ') }} {{ $d->currency }}</strong></div><div><small>Просрочено</small><strong>{{ number_format($d->overdue,2,',',' ') }} {{ $d->currency }}</strong></div></div>@endforeach
-<p>Прогноз = фактический денежный результат + неподтверждённые планы текущего месяца. Не остаток на счёте и не бухгалтерская прибыль.</p></section>
+
 <section class="charts"><article><h2>Новые сделки за 14 дней</h2>@php $max=max(1,$days->max('count')); @endphp<div class="activity-bars">@foreach($days as $day)<div title="{{ $day['label'] }}: {{ $day['count'] }}"><span>{{ $day['count'] }}</span><i style="height:{{ 100*$day['count']/$max }}%"></i><small>{{ $day['label'] }}</small></div>@endforeach</div><small>Все воронки · по дате создания</small></article>
 <article><h2>Сделки по этапам</h2>@php $offset=0; $segments=[]; foreach($stages as $s){$end=$offset+($total?100*$s->total/$total:0);$color=preg_match('/^#[0-9a-fA-F]{6}$/D',$s->color)?$s->color:'#65e6ad';if($end>$offset)$segments[]="$color {$offset}% {$end}%";$offset=$end;} @endphp
 <div class="ring-wrap"><a href="/crm/deals{{ $pipeline?'?pipeline='.$pipeline->id:'' }}" class="live-ring" style="background:{{ $segments?'conic-gradient('.implode(',',$segments).')':'#285043' }}"><span>{{ $total }}<small>сделки</small></span></a><div class="legend">@forelse($stages as $s)<a href="/crm/deals?pipeline={{ $pipeline->id }}#stage-{{ $s->id }}"><i style="background:{{ preg_match('/^#[0-9a-fA-F]{6}$/D',$s->color)?$s->color:'#65e6ad' }}"></i>{{ $s->name }}<b>{{ $s->total }}</b></a>@empty<p>Нет данных — создайте воронку</p>@endforelse</div></div></article></section>

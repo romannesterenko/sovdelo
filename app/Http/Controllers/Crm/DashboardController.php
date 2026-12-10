@@ -42,6 +42,12 @@ final class DashboardController {
   $balances=DB::table('crm_invoices')->where('user_id',$uid)->select('currency','due_date')->selectRaw('amount-COALESCE((SELECT SUM(amount) FROM crm_invoice_payments WHERE invoice_id=crm_invoices.id),0) AS balance');
   $financeDebts=DB::query()->fromSub($balances,'balances')->where('balance','>',0)->select('currency')->selectRaw('SUM(balance) AS outstanding, SUM(CASE WHEN due_date < ? THEN balance ELSE 0 END) AS overdue',[$today])->groupBy('currency')->orderBy('currency')->get();
   $financePeriod=$clock->format('Y-m');
-  return response()->view('crm',compact('clientCount','taskCount','activeCount','sales','pipelines','pipeline','stages','total','days','events','schedule','today','finance','financeDebts','financePeriod'))->header('Cache-Control','private, no-store');
+  // POS revenue is separate from the cash ledger until source reconciliation exists.
+  $shopRevenue=DB::table('crm_shop_sales as s')->join('crm_shop_sale_items as l','l.sale_id','=','s.id')
+   ->where('s.user_id',$uid)->whereNull('s.cancelled_at')->whereBetween('s.sale_date',[$monthStart,$today])
+   ->select('s.currency')->selectRaw("SUM(l.total) AS revenue, SUM(CASE WHEN l.kind='product' THEN l.total ELSE 0 END) AS products, SUM(CASE WHEN l.kind='service' THEN l.total ELSE 0 END) AS services")
+   ->groupBy('s.currency')->orderBy('s.currency')->get();
+  $plannedExpenses=DB::table('crm_cash_entries')->where('user_id',$uid)->where('status','planned')->where('kind','expense')->whereBetween('entry_date',[$monthStart,$monthEnd])->orderBy('entry_date')->orderBy('id')->limit(8)->get();
+  return response()->view('crm',compact('clientCount','taskCount','activeCount','sales','pipelines','pipeline','stages','total','days','events','schedule','today','finance','financeDebts','financePeriod','shopRevenue','plannedExpenses'))->header('Cache-Control','private, no-store');
  }
 }
