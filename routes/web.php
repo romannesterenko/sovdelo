@@ -79,6 +79,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::get('/shop/sales/search',[$sales,'search']);
  Route::get('/shop/sales/{id}',[$sales,'show'])->whereNumber('id');
  Route::post('/shop/sales',[$sales,'save']);
+ Route::post('/shop/sales/{id}/cancel',[$sales,'cancel'])->whereNumber('id');
  $purchases=\App\Http\Controllers\Crm\PurchasesController::class;
  Route::get('/shop/purchases',[$purchases,'index']);
  Route::get('/shop/purchases/new',[$purchases,'form']);
