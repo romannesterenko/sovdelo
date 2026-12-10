@@ -31,6 +31,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  $catalog=\App\Http\Controllers\Crm\CatalogController::class;
  Route::get('/catalog',[$catalog,'index']);
  Route::post('/catalog',[$catalog,'save']);
+ Route::post('/catalog/bulk-category',[$catalog,'bulkCategory']);
  Route::post('/catalog/categories',[$catalog,'categorySave']);
  Route::put('/catalog/{id}',[$catalog,'save'])->whereNumber('id');
  Route::put('/catalog/{id}/archive',[$catalog,'archive'])->whereNumber('id');
