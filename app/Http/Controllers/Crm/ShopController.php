@@ -16,10 +16,11 @@ final class ShopController {
   $settings=$access->settings($request->user());
   $today=now($settings['timezone'])->toDateString();
   $base=DB::table('crm_shop_sales')->where('user_id',$uid)->where('sale_date',$today)->whereNull('cancelled_at');
+  $kindStats=DB::table('crm_shop_sale_items as i')->joinSub((clone $base)->whereNull('cancelled_at')->select('id','currency'),'s',fn($join)=>$join->on('s.id','=','i.sale_id'))->selectRaw('s.currency, i.kind, SUM(i.total) as revenue')->groupBy('s.currency','i.kind')->get()->groupBy('currency');
   $stats=(clone $base)->selectRaw('currency, payment, COUNT(*) as count, SUM(total) as revenue')->groupBy('currency','payment')->get()->groupBy('currency');
   $recent=(clone $base)->orderByDesc('id')->limit(5)->get();
   $hasPoint=DB::table('crm_shop_directories')->where('user_id',$uid)->where('kind','point')->where('active',true)->exists();
-  return response()->view('crm-shop',compact('today','stats','recent','hasPoint'))->header('Cache-Control','private, no-store');
+  return response()->view('crm-shop',compact('today','stats','kindStats','recent','hasPoint'))->header('Cache-Control','private, no-store');
  }
  public function settings(Request $request, Access $access) {
   $uid=$this->owner($request,$access);

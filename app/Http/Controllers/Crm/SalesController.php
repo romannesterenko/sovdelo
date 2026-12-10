@@ -20,9 +20,10 @@ final class SalesController {
   $base=$this->sales($u);if($from)$base->where('sale_date','>=',$from);if($to)$base->where('sale_date','<=',$to);
   if(!empty($d['payment']))$base->where('payment',$d['payment']);
   if(!empty($d['q'])){$term='%'.mb_strtolower(trim($d['q'])).'%';$base->where(fn($q)=>$q->whereRaw('LOWER(number) LIKE ?',[$term])->orWhereExists(fn($sub)=>$sub->selectRaw('1')->from('crm_shop_sale_items')->whereColumn('sale_id','crm_shop_sales.id')->where(fn($x)=>$x->whereRaw('LOWER(name) LIKE ?',[$term])->orWhereRaw('LOWER(sku) LIKE ?',[$term]))));}
+  $kindStats=DB::table('crm_shop_sale_items as i')->joinSub((clone $base)->whereNull('cancelled_at')->select('id','currency'),'s',fn($join)=>$join->on('s.id','=','i.sale_id'))->selectRaw('s.currency, i.kind, SUM(i.total) as revenue')->groupBy('s.currency','i.kind')->get()->groupBy('currency');
   $stats=(clone $base)->whereNull('cancelled_at')->selectRaw('currency, payment, COUNT(*) as count, SUM(total) as revenue')->groupBy('currency','payment')->get()->groupBy('currency');
   $rows=$base->orderByDesc('sale_date')->orderByDesc('id')->paginate(30)->withQueryString();
-  return response()->view('crm-shop-sales',compact('rows','stats','period','from','to','d'))->header('Cache-Control','private, no-store');
+  return response()->view('crm-shop-sales',compact('rows','stats','kindStats','period','from','to','d'))->header('Cache-Control','private, no-store');
  }
  public function cancel(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$d=$r->validate(['reason'=>'required|string|max:500']);DB::transaction(function()use($u,$id,$d){$sale=$this->sales($u)->where('id',$id)->lockForUpdate()->first();abort_unless($sale,404);if(!$sale->cancelled_at)$this->sales($u)->where('id',$id)->update(['cancelled_at'=>now(),'cancel_reason'=>$d['reason'],'updated_at'=>now()]);});return redirect('/crm/shop/sales/'.$id);}
  public function form(Request $r,Access $a){$u=$this->owner($r,$a);$currency=$a->settings($r->user())['currency'];$points=DB::table('crm_shop_directories')->where('user_id',$u)->where('kind','point')->where('active',true)->orderBy('name')->get(['id','name']);return response()->view('crm-shop-sale',['points'=>$points,'currency'=>$currency,'today'=>now($a->settings($r->user())['timezone'])->toDateString()])->header('Cache-Control','private, no-store');}
