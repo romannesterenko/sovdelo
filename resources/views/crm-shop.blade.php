@@ -4,7 +4,9 @@
 <section class="shop-grid" aria-label="Направления магазина">
 @foreach([['deal','Розничные продажи','Продажи в торговой точке'],['link','Онлайн-продажи','Ручная регистрация заказов, доставка и оплата'],['settings','Услуги','Настройка телефонов, перенос данных и другие работы'],['box','Склад','Остатки, приёмка и инвентаризация'],['users','Закупки и поставщики','Закупочные цены и поставки'],['chart','Прибыль','Выручка, себестоимость и расходы']] as [$icon,$title,$description])
 <article><svg aria-hidden="true"><use href="#i-{{ $icon }}"/></svg><h2>{{ $title }}</h2><p>{{ $description }}</p>
-@if($icon==='users')
+@if($icon==='deal')
+<a class="client-action" href="/crm/shop/sales/new">Новая продажа</a> <a class="client-action" href="/crm/shop/sales">История</a>
+@elseif($icon==='users')
 <a class="client-action" href="/crm/shop/purchases">Закупки</a> <a class="client-action" href="/crm/shop/suppliers">Поставщики</a>
 @else
 <small>В разработке</small>

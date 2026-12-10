@@ -73,6 +73,12 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::get('/shop/invoices/{id}/pages/{page}',[$invoices,'page'])->whereNumber(['id','page']);
  Route::get('/shop/invoices/{id}/progress',[$invoices,'progress'])->whereNumber('id');
  Route::post('/shop/invoices/{id}/recognize',[$invoices,'recognize'])->whereNumber('id');
+ $sales=\App\Http\Controllers\Crm\SalesController::class;
+ Route::get('/shop/sales',[$sales,'index']);
+ Route::get('/shop/sales/new',[$sales,'form']);
+ Route::get('/shop/sales/search',[$sales,'search']);
+ Route::get('/shop/sales/{id}',[$sales,'show'])->whereNumber('id');
+ Route::post('/shop/sales',[$sales,'save']);
  $purchases=\App\Http\Controllers\Crm\PurchasesController::class;
  Route::get('/shop/purchases',[$purchases,'index']);
  Route::get('/shop/purchases/new',[$purchases,'form']);
