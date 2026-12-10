@@ -17,6 +17,10 @@ class CrmMarketplaceApiTest extends TestCase {
   $id=$this->postJson('/api/marketplaces/clients',['name'=>'Client','phone'=>'8 999 123 45 67'])->assertCreated()->json('id');
   $this->postJson('/api/marketplaces/clients',['name'=>'Client','phone'=>'+7 999 123 45 67'])->assertOk()->assertJsonPath('id',$id);
   $this->assertDatabaseCount('crm_clients',1);
+  $this->postJson('/api/marketplaces/clients',['name'=>'No phone'])->assertCreated();
+  $this->postJson('/api/marketplaces/clients',['name'=>'Another client'])->assertCreated();
+  $this->assertDatabaseHas('crm_clients',['name'=>'No phone','phone'=>null]);
+  $this->assertDatabaseCount('crm_clients',3);
   $this->deleteJson('/crm/marketplaces/token')->assertOk();
   $this->getJson('/api/marketplaces/me')->assertUnauthorized();
  }

@@ -24,13 +24,13 @@ final class MarketplaceController {
   } return $this->reply(['clients'=>$out]);
  }
  public function createClient(Request $r) {
-  $u=$this->owner($r); $d=$r->validate(['name'=>'required|string|max:160','phone'=>'required|string|max:80']); $p=$this->phone($d['phone']); abort_unless(strlen($p)>=10&&strlen($p)<=15,422,'Invalid phone');
+  $u=$this->owner($r); $d=$r->validate(['name'=>'required|string|max:160','phone'=>'nullable|string|max:80']); $d['name']=trim($d['name']); abort_if($d['name']==='',422,'Invalid name'); $p=$this->phone($d['phone']??null); abort_unless($p===''||(strlen($p)>=10&&strlen($p)<=15),422,'Invalid phone');
   return DB::transaction(function()use($u,$d,$p){
    User::whereKey($u->id)->lockForUpdate()->firstOrFail(); $matches=[];
-   foreach($this->clientsQuery($u)->cursor() as $c) if(in_array($p,[$this->phone($c->phone),$this->phone($c->extra_phone)],true))$matches[]=$c;
+   if($p!=='') foreach($this->clientsQuery($u)->cursor() as $c) if(in_array($p,[$this->phone($c->phone),$this->phone($c->extra_phone)],true))$matches[]=$c;
    abort_if(count($matches)>1||(count($matches)===1&&$matches[0]->archived_at),409,'Client requires manual review');
    if($matches)return $this->reply(['id'=>$matches[0]->id,'existing'=>true]);
-   $id=DB::table('crm_clients')->insertGetId(['user_id'=>$u->id,'name'=>$d['name'],'phone'=>'+'.$p,'type'=>'person','created_at'=>now(),'updated_at'=>now()]);
+   $id=DB::table('crm_clients')->insertGetId(['user_id'=>$u->id,'name'=>$d['name'],'phone'=>$p===''?null:'+'.$p,'type'=>'person','created_at'=>now(),'updated_at'=>now()]);
    DB::table('crm_audit_events')->insert(['user_id'=>$u->id,'event'=>'client.created','details'=>json_encode(['client_id'=>$id,'source'=>'marketplace_extension']),'created_at'=>now()]);
    return $this->reply(['id'=>$id,'existing'=>false],201);
   });
