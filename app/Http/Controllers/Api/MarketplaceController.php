@@ -18,9 +18,9 @@ final class MarketplaceController {
  private function phone($v): string { $p=preg_replace('/[^0-9]/','',(string)$v); return strlen($p)===11&&$p[0]==='8'?'7'.substr($p,1):$p; }
  private function clientsQuery(User $u) {return DB::table('crm_clients')->where('user_id',$u->id)->select('id','name','phone','extra_phone','archived_at');}
  public function clients(Request $r) {
-  $u=$this->owner($r); $q=$r->validate(['q'=>'required|string|min:2|max:160'])['q']; $p=$this->phone($q); $out=[];
-  foreach($this->clientsQuery($u)->whereNull('archived_at')->orderBy('id')->cursor() as $c) {
-   if(mb_stripos($c->name,$q)!==false||($p!==''&&(str_contains($this->phone($c->phone),$p)||str_contains($this->phone($c->extra_phone),$p)))) {$out[]=['id'=>$c->id,'name'=>$c->name,'phone'=>$c->phone]; if(count($out)>=30)break;}
+  $u=$this->owner($r); $q=trim($r->validate(['q'=>'nullable|string|max:160'])['q']??''); $p=$this->phone($q); $out=[];
+  foreach($this->clientsQuery($u)->whereNull('archived_at')->orderBy('name')->orderBy('id')->cursor() as $c) {
+   if($q===''||mb_stripos($c->name,$q)!==false||($p!==''&&(str_contains($this->phone($c->phone),$p)||str_contains($this->phone($c->extra_phone),$p)))) {$out[]=['id'=>$c->id,'name'=>$c->name,'phone'=>$c->phone]; if(count($out)>=30)break;}
   } return $this->reply(['clients'=>$out]);
  }
  public function createClient(Request $r) {
