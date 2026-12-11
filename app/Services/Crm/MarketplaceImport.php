@@ -23,7 +23,7 @@ final class MarketplaceImport
             'items'=>'required|array|min:1|max:100',
             'items.*'=>'required|array:platform,article,name,variant,product_url,quantity,regular_unit_price,actual_unit_price,image_url',
             'items.*.platform'=>'required|in:wb,ozon',
-            'items.*.article'=>'required|string|max:100', 'items.*.name'=>'required|string|max:500',
+            'items.*.article'=>'required_if:items.*.platform,wb|nullable|string|max:100', 'items.*.name'=>'required|string|max:500',
             'items.*.variant'=>'nullable|string|max:240', 'items.*.product_url'=>'nullable|url:http,https|max:2000',
             'items.*.quantity'=>'required|integer|min:1|max:1000',
             'items.*.image_url'=>'nullable|url:https|max:2000',
@@ -53,6 +53,7 @@ final class MarketplaceImport
                 'request_key'=>$data['request_key'],'request_hash'=>$hash,'created_at'=>$now,'updated_at'=>$now,
             ]);
             foreach ($data['items'] as $item) {
+                $item['article'] = $item['article'] ?? '';
                 $itemId = DB::table('crm_marketplace_order_items')->insertGetId(array_merge($item,[
                     'order_id'=>$id,'status'=>'in_transit','created_at'=>$now,'updated_at'=>$now,
                 ]));

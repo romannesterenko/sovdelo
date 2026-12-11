@@ -28,6 +28,21 @@ class CrmMarketplaceApiTest extends TestCase {
   $this->assertDatabaseCount('crm_marketplace_orders',1);
   $this->assertDatabaseHas('crm_marketplace_order_items',['order_id'=>$order,'regular_unit_price'=>null,'image_url'=>$payload['items'][0]['image_url']]);
   \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\MarketplacePhoto::class);
+  $ozon=$payload;
+  $ozon['request_key']=(string)\Illuminate\Support\Str::uuid();
+  $ozon['items'][0]['platform']='ozon';
+  $ozon['items'][0]['article']=null;
+  $ozon['items'][0]['image_url']='https://ir.ozone.ru/example.webp';
+  $ozonId=$this->postJson('/api/marketplaces/orders',$ozon)->assertOk()->json('id');
+  $this->postJson('/api/marketplaces/orders',$ozon)->assertOk()->assertJsonPath('id',$ozonId);
+  $this->assertDatabaseHas('crm_marketplace_order_items',['order_id'=>$ozonId,'platform'=>'ozon','article'=>'','image_url'=>$ozon['items'][0]['image_url']]);
+  $ozon['request_key']=(string)\Illuminate\Support\Str::uuid();
+  unset($ozon['items'][0]['article']);
+  $this->postJson('/api/marketplaces/orders',$ozon)->assertOk();
+  $ozon['request_key']=(string)\Illuminate\Support\Str::uuid();
+  $ozon['items'][0]['platform']='wb';
+  $this->postJson('/api/marketplaces/orders',$ozon)->assertUnprocessable()->assertJsonValidationErrors('items.0.article');
+  $this->assertDatabaseCount('crm_marketplace_orders',3);
   $this->deleteJson('/crm/marketplaces/token')->assertOk();
   $this->getJson('/api/marketplaces/me')->assertUnauthorized();
  }
