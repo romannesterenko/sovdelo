@@ -4,6 +4,12 @@ use App\Services\Crm\Access;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 final class MarketplaceController {
+ public function photo(Request $request, Access $access, int $id) {
+  $u=$request->user();abort_unless($access->enabled($u)&&$access->settings($u)['marketplace_enabled'],404);
+  $path=DB::table('crm_marketplace_order_items as i')->join('crm_marketplace_orders as o','o.id','=','i.order_id')->where('o.user_id',$u->id)->where('i.id',$id)->value('i.image_path');
+  abort_unless($path&&\Illuminate\Support\Facades\Storage::disk('local')->exists($path),404);
+  return \Illuminate\Support\Facades\Storage::disk('local')->response($path,null,['Content-Type'=>'image/webp','Cache-Control'=>'private, max-age=3600']);
+ }
  public function index(Request $request, Access $access) {
   $user=$request->user();
   abort_unless($access->enabled($user),404);

@@ -21,12 +21,13 @@ final class MarketplaceImport
             'agreed_total'=>$money, 'paid_total'=>$money,
             'payment_method'=>'nullable|in:cash,card,transfer',
             'items'=>'required|array|min:1|max:100',
-            'items.*'=>'required|array:platform,article,name,variant,product_url,quantity,regular_unit_price,actual_unit_price',
+            'items.*'=>'required|array:platform,article,name,variant,product_url,quantity,regular_unit_price,actual_unit_price,image_url',
             'items.*.platform'=>'required|in:wb,ozon',
             'items.*.article'=>'required|string|max:100', 'items.*.name'=>'required|string|max:500',
             'items.*.variant'=>'nullable|string|max:240', 'items.*.product_url'=>'nullable|url:http,https|max:2000',
             'items.*.quantity'=>'required|integer|min:1|max:1000',
-            'items.*.regular_unit_price'=>$money, 'items.*.actual_unit_price'=>$money,
+            'items.*.image_url'=>'nullable|url:https|max:2000',
+            'items.*.regular_unit_price'=>['nullable','numeric','min:0','max:10000000','decimal:0,2'], 'items.*.actual_unit_price'=>$money,
         ])->validate();
         if ($this->cents($data['paid_total']) > 0 && empty($data['payment_method'])) {
             throw ValidationException::withMessages(['payment_method'=>'Укажите способ оплаты.']);

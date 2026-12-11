@@ -35,5 +35,5 @@ final class MarketplaceController {
    return $this->reply(['id'=>$id,'existing'=>false],201);
   });
  }
- public function order(Request $r,MarketplaceImport $import) { $id=$import->create($this->owner($r),$r->all()); return $this->reply(['id'=>$id]); }
+ public function order(Request $r,MarketplaceImport $import) { $id=$import->create($this->owner($r),$r->all()); foreach(DB::table('crm_marketplace_order_items')->where('order_id',$id)->whereNotNull('image_url')->whereNull('image_path')->pluck('id') as $itemId) { \App\Jobs\MarketplacePhoto::dispatch((int)$itemId); } return $this->reply(['id'=>$id]); }
 }

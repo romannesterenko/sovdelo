@@ -21,6 +21,13 @@ class CrmMarketplaceApiTest extends TestCase {
   $this->postJson('/api/marketplaces/clients',['name'=>'Another client'])->assertCreated();
   $this->assertDatabaseHas('crm_clients',['name'=>'No phone','phone'=>null]);
   $this->assertDatabaseCount('crm_clients',3);
+  \Illuminate\Support\Facades\Queue::fake();
+  $payload=['request_key'=>(string)\Illuminate\Support\Str::uuid(),'client_id'=>$id,'agreed_total'=>600,'paid_total'=>100,'payment_method'=>'cash','items'=>[['platform'=>'wb','article'=>'123','name'=>'Photo item','quantity'=>1,'regular_unit_price'=>null,'actual_unit_price'=>500,'image_url'=>'https://basket-44.wbbasket.ru/vol1/part1/123/images/c246x328/1.webp']]];
+  $order=$this->postJson('/api/marketplaces/orders',$payload)->assertOk()->json('id');
+  $this->postJson('/api/marketplaces/orders',$payload)->assertOk()->assertJsonPath('id',$order);
+  $this->assertDatabaseCount('crm_marketplace_orders',1);
+  $this->assertDatabaseHas('crm_marketplace_order_items',['order_id'=>$order,'regular_unit_price'=>null,'image_url'=>$payload['items'][0]['image_url']]);
+  \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\MarketplacePhoto::class);
   $this->deleteJson('/crm/marketplaces/token')->assertOk();
   $this->getJson('/api/marketplaces/me')->assertUnauthorized();
  }
