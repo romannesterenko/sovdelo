@@ -98,6 +98,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::put('/shop/settings/{kind}/{id}',[$shop,'save'])->whereNumber('id');
  Route::get('/marketplaces/photo/{id}',[\App\Http\Controllers\Crm\MarketplaceController::class,'photo'])->whereNumber('id');
  Route::get('/marketplaces',[\App\Http\Controllers\Crm\MarketplaceController::class,'index']);
+ Route::post('/marketplaces/{id}/payment',[\App\Http\Controllers\Crm\MarketplaceController::class,'payment'])->whereNumber('id');
  Route::post('/marketplaces/token',[\App\Http\Controllers\Crm\MarketplaceTokenController::class,'issue'])->middleware('throttle:6,1');
  Route::delete('/marketplaces/token',[\App\Http\Controllers\Crm\MarketplaceTokenController::class,'revoke']);
  Route::get('/preferences', [\App\Http\Controllers\Crm\SettingsController::class,'page']);

@@ -24,10 +24,27 @@ final class MarketplaceController {
    $needle='%'.mb_strtolower(mb_substr($q,0,200)).'%';
    $list->where(function($w) use ($needle){$w->whereRaw('LOWER(o.number) LIKE ?',[$needle])->orWhereRaw('LOWER(c.name) LIKE ?',[$needle])->orWhereExists(function($i) use ($needle){$i->selectRaw('1')->from('crm_marketplace_order_items as x')->whereColumn('x.order_id','o.id')->where(function($v) use ($needle){$v->whereRaw('LOWER(x.article) LIKE ?',[$needle])->orWhereRaw('LOWER(x.name) LIKE ?',[$needle]);});});});
   }
+  $paidQuery=DB::table('crm_marketplace_order_payments')->where('kind','customer_payment')->selectRaw('order_id, SUM(amount) as paid')->groupBy('order_id');
+  $summary=(clone $orders)->leftJoinSub($paidQuery,'p','p.order_id','=','crm_marketplace_orders.id')->selectRaw('COALESCE(SUM(agreed_total),0) as total, COALESCE(SUM(COALESCE(p.paid,0)),0) as paid, COALESCE(SUM(CASE WHEN agreed_total > COALESCE(p.paid,0) THEN agreed_total-COALESCE(p.paid,0) ELSE 0 END),0) as debt')->first();
+  $filter=$request->query('payment','all');
+  $list->leftJoinSub($paidQuery,'p','p.order_id','=','o.id');
+  if ($filter==='unpaid') $list->whereRaw('COALESCE(p.paid,0) < o.agreed_total');
+  if ($filter==='paid') $list->whereRaw('COALESCE(p.paid,0) >= o.agreed_total');
   $rows=$list->orderByDesc('o.id')->paginate(25)->withQueryString();
   $ids=$rows->pluck('id');
   $positions=DB::table('crm_marketplace_order_items')->whereIn('order_id',$ids)->orderBy('id')->get()->groupBy('order_id');
   $payments=DB::table('crm_marketplace_order_payments')->whereIn('order_id',$ids)->where('kind','customer_payment')->selectRaw('order_id, SUM(amount) as paid')->groupBy('order_id')->pluck('paid','order_id');
-  return response()->view('crm-marketplaces',['settings'=>$settings,'orderCount'=>$orders->count(),'counts'=>$counts,'rows'=>$rows,'positions'=>$positions,'payments'=>$payments,'q'=>$q])->header('Cache-Control','private, no-store');
+  return response()->view('crm-marketplaces',['settings'=>$settings,'orderCount'=>$orders->count(),'counts'=>$counts,'rows'=>$rows,'positions'=>$positions,'payments'=>$payments,'q'=>$q,'summary'=>$summary,'filter'=>$filter,'history'=>DB::table('crm_marketplace_order_payments')->whereIn('order_id',$ids)->where('kind','customer_payment')->orderByDesc('id')->get()->groupBy('order_id')])->header('Cache-Control','private, no-store');
+ }
+ public function payment(Request $request, Access $access, int $id) {
+  $u=$request->user(); abort_unless($access->enabled($u)&&$access->settings($u)['marketplace_enabled'],404);
+  $data=$request->validate(['amount'=>['required','numeric','min:0.01','max:10000000','decimal:0,2'],'method'=>'required|in:cash,card,transfer','request_key'=>'required|uuid']);
+  DB::transaction(function() use ($u,$id,$data) {
+   $order=DB::table('crm_marketplace_orders')->where('user_id',$u->id)->where('id',$id)->lockForUpdate()->first(); abort_unless($order,404);
+   $existing=DB::table('crm_marketplace_order_payments')->where('order_id',$id)->where('request_key',$data['request_key'])->first();
+   if ($existing) { abort_unless($existing->kind==='customer_payment' && (int)round($existing->amount*100)===(int)round($data['amount']*100) && $existing->method===$data['method'],409); return; }
+   DB::table('crm_marketplace_order_payments')->insert(['order_id'=>$id,'kind'=>'customer_payment','amount'=>$data['amount'],'method'=>$data['method'],'request_key'=>$data['request_key'],'paid_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+  });
+  return redirect('/crm/marketplaces#order-'.$id)->with('mp_success','Оплата сохранена.');
  }
 }
