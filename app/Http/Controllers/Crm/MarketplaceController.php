@@ -36,6 +36,20 @@ final class MarketplaceController {
   $payments=DB::table('crm_marketplace_order_payments')->whereIn('order_id',$ids)->where('kind','customer_payment')->selectRaw('order_id, SUM(amount) as paid')->groupBy('order_id')->pluck('paid','order_id');
   return response()->view('crm-marketplaces',['settings'=>$settings,'orderCount'=>$orders->count(),'counts'=>$counts,'rows'=>$rows,'positions'=>$positions,'payments'=>$payments,'q'=>$q,'summary'=>$summary,'filter'=>$filter,'history'=>DB::table('crm_marketplace_order_payments')->whereIn('order_id',$ids)->where('kind','customer_payment')->orderByDesc('id')->get()->groupBy('order_id')])->header('Cache-Control','private, no-store');
  }
+ public function destroy(Request $request, Access $access, int $id) {
+  $u=$request->user(); abort_unless($access->enabled($u)&&$access->settings($u)['marketplace_enabled'],404);
+  $request->validate(['confirm'=>'accepted']);
+  $removed=DB::transaction(function() use ($u,$id) {
+   DB::table('users')->where('id',$u->id)->lockForUpdate()->first();
+   $order=DB::table('crm_marketplace_orders')->where('user_id',$u->id)->where('id',$id)->lockForUpdate()->first();
+   abort_unless($order,404);
+   if ($order->deal_id || DB::table('crm_marketplace_order_items')->where('order_id',$id)->where(function($q){$q->where('arrived_quantity','>',0)->orWhere('received_quantity','>',0)->orWhere('issued_quantity','>',0)->orWhere('cancelled_quantity','>',0);})->exists()) return false;
+   DB::table('crm_audit_events')->insert(['user_id'=>$u->id,'event'=>'marketplace.deleted','details'=>json_encode(['order_id'=>$id,'client_id'=>$order->client_id,'agreed_total'=>$order->agreed_total,'payments'=>DB::table('crm_marketplace_order_payments')->where('order_id',$id)->get()],JSON_THROW_ON_ERROR),'created_at'=>now()]);
+   DB::table('crm_marketplace_orders')->where('id',$id)->delete();
+   return true;
+  });
+  return redirect('/crm/marketplaces')->with($removed?'mp_success':'mp_error',$removed?'Заказ удалён.':'Удаление запрещено: есть связанная сделка или движение товара.');
+ }
  public function payment(Request $request, Access $access, int $id) {
   $u=$request->user(); abort_unless($access->enabled($u)&&$access->settings($u)['marketplace_enabled'],404);
   $data=$request->validate(['amount'=>['required','numeric','min:0.01','max:10000000','decimal:0,2'],'method'=>'required|in:cash,card,transfer','request_key'=>'required|uuid']);

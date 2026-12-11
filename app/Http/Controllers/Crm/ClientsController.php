@@ -35,5 +35,18 @@ final class ClientsController {
  private function audit(Request $r,string $event,int $id): void { DB::table('crm_audit_events')->insert(['user_id'=>$r->user()->id,'event'=>'client.'.$event,'details'=>json_encode(['client_id'=>$id],JSON_THROW_ON_ERROR),'created_at'=>now()]); }
  public function store(Request $r) { $this->query($r); $data=$this->fields($r); if($warning=$this->warning($r,$data)) return $warning; $id=DB::transaction(function()use($r,$data){$id=DB::table('crm_clients')->insertGetId($data+['user_id'=>$r->user()->id,'created_at'=>now(),'updated_at'=>now()]); $this->audit($r,'created',$id); return $id;}); return redirect('/crm/clients/'.$id); }
  public function update(Request $r,int $id) { $q=$this->query($r)->where('id',$id); $data=$this->fields($r); $version=$r->validate(['version'=>'required|integer|min:1'])['version']; $row=(clone $q)->first(); abort_unless($row,404); abort_if($row->archived_at || $row->version!=$version,409); if($warning=$this->warning($r,$data,$id)) return $warning; DB::transaction(function()use($r,$q,$id,$data,$version){$row=$q->lockForUpdate()->first(); abort_unless($row,404); abort_if($row->archived_at || $row->version!=$version,409); $q->update($data+['version'=>$row->version+1,'updated_at'=>now()]); $this->audit($r,'updated',$id);}); return redirect('/crm/clients/'.$id); }
+ public function destroy(Request $r,int $id) {
+  $q=$this->query($r)->where('id',$id);
+  $data=$r->validate(['confirm'=>'accepted','version'=>'required|integer|min:1']);
+  $removed=DB::transaction(function()use($r,$q,$id,$data){
+   DB::table('users')->where('id',$r->user()->id)->lockForUpdate()->first();
+   $row=(clone $q)->lockForUpdate()->first(); abort_unless($row,404); abort_if($row->version!=$data['version'],409);
+   foreach(['crm_marketplace_orders','crm_deals','crm_activities','crm_documents','crm_client_tasks','crm_client_projects'] as $table) {
+    if(DB::table($table)->where('client_id',$id)->exists()) return false;
+   }
+   $this->audit($r,'deleted',$id); $q->delete(); return true;
+  });
+  return $removed?redirect('/crm/clients')->with('client_success','Клиент удалён.'):redirect('/crm/clients/'.$id)->with('client_error','Удаление запрещено: у клиента есть связанные записи. Удалите тестовые заказы или архивируйте клиента.');
+ }
  public function archive(Request $r,int $id) { $q=$this->query($r)->where('id',$id); $data=$r->validate(['version'=>'required|integer|min:1','archived'=>'required|boolean']); DB::transaction(function()use($r,$q,$id,$data){$row=$q->lockForUpdate()->first(); abort_unless($row,404); abort_if($row->version!=$data['version'],409); if((bool)$row->archived_at===(bool)$data['archived']) return; $q->update(['archived_at'=>$data['archived']?now():null,'version'=>$row->version+1,'updated_at'=>now()]); $this->audit($r,$data['archived']?'archived':'restored',$id);}); return redirect('/crm/clients/'.$id); }
 }

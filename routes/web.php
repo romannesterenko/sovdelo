@@ -56,6 +56,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::post('/clients', [\App\Http\Controllers\Crm\ClientsController::class,'store']);
  Route::get('/clients/{id}', [\App\Http\Controllers\Crm\ClientsController::class,'show'])->whereNumber('id');
  Route::put('/clients/{id}', [\App\Http\Controllers\Crm\ClientsController::class,'update'])->whereNumber('id');
+ Route::delete('/clients/{id}', [\App\Http\Controllers\Crm\ClientsController::class,'destroy'])->whereNumber('id');
  Route::put('/clients/{id}/archive', [\App\Http\Controllers\Crm\ClientsController::class,'archive'])->whereNumber('id');
  Route::post('/clients/{id}/contacts/import-legacy', [\App\Http\Controllers\Crm\ContactsController::class,'importLegacy'])->whereNumber('id');
  Route::post('/clients/{id}/contacts', [\App\Http\Controllers\Crm\ContactsController::class,'save'])->whereNumber('id');
@@ -98,6 +99,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::put('/shop/settings/{kind}/{id}',[$shop,'save'])->whereNumber('id');
  Route::get('/marketplaces/photo/{id}',[\App\Http\Controllers\Crm\MarketplaceController::class,'photo'])->whereNumber('id');
  Route::get('/marketplaces',[\App\Http\Controllers\Crm\MarketplaceController::class,'index']);
+ Route::delete('/marketplaces/{id}',[\App\Http\Controllers\Crm\MarketplaceController::class,'destroy'])->whereNumber('id');
  Route::post('/marketplaces/{id}/payment',[\App\Http\Controllers\Crm\MarketplaceController::class,'payment'])->whereNumber('id');
  Route::post('/marketplaces/token',[\App\Http\Controllers\Crm\MarketplaceTokenController::class,'issue'])->middleware('throttle:6,1');
  Route::delete('/marketplaces/token',[\App\Http\Controllers\Crm\MarketplaceTokenController::class,'revoke']);
