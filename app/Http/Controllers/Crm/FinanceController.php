@@ -18,12 +18,15 @@ final class FinanceController {
   $end=$start->endOfMonth()->toDateString();$start=$start->toDateString();
   $manual=DB::table('crm_cash_entries')->where('user_id',$u)->whereBetween('entry_date',[$start,$end])->select('entry_date','title','currency','kind','amount','id','status')->selectRaw("'manual' AS source");
   $paid=DB::table('crm_invoice_payments as p')->join('crm_invoices as i','i.id','=','p.invoice_id')->where('i.user_id',$u)->whereBetween('p.paid_date',[$start,$end])->select('p.paid_date as entry_date','i.title','i.currency')->selectRaw("'income' AS kind")->addSelect('p.amount','p.id')->selectRaw("'actual' AS status")->selectRaw("'invoice' AS source");
-  $query=DB::query()->fromSub($manual->unionAll($paid),'cash');
+  $tz=app(Access::class)->settings($r->user())['timezone'];
+  $mp=\App\Services\Crm\MarketplaceFinance::payments($u,$start,$end,$tz)->selectRaw("CAST(p.paid_at AT TIME ZONE 'UTC' AT TIME ZONE ? AS date) AS entry_date, CONCAT('Маркетплейс #',o.id) AS title, o.currency, 'income' AS kind, p.amount, p.id, 'actual' AS status, 'marketplace' AS source",[$tz]);
+  $marketplaceFinance=\App\Services\Crm\MarketplaceFinance::summary($u,$start,$end,$tz);
+  $query=DB::query()->fromSub($manual->unionAll($paid)->unionAll($mp),'cash');
   $today=now(app(Access::class)->settings($r->user())['timezone'])->toDateString();
   $totals=(clone $query)->where('status','actual')->where('entry_date','<=',$today)->select('currency')->selectRaw("SUM(CASE WHEN kind='income' THEN amount ELSE 0 END) AS income, SUM(CASE WHEN kind='expense' THEN amount ELSE 0 END) AS expense, SUM(CASE WHEN kind='income' THEN amount ELSE -amount END) AS net")->groupBy('currency')->orderBy('currency')->get();
   $planned=(clone $query)->where('status','planned')->select('currency')->selectRaw("SUM(CASE WHEN kind='income' THEN amount ELSE 0 END) AS income, SUM(CASE WHEN kind='expense' THEN amount ELSE 0 END) AS expense")->groupBy('currency')->orderBy('currency')->get();
   $debts=DB::query()->fromSub($this->invoices($u)->select('currency','due_date')->selectRaw('amount-COALESCE((SELECT SUM(amount) FROM crm_invoice_payments WHERE invoice_id=crm_invoices.id),0) AS balance'),'debts')->where('balance','>',0)->select('currency')->selectRaw('SUM(balance) AS outstanding, SUM(CASE WHEN due_date < ? THEN balance ELSE 0 END) AS overdue',[$today])->groupBy('currency')->orderBy('currency')->get();
-  return ['today'=>$today,'plannedTotals'=>$planned,'debts'=>$debts,'period'=>$month,'cashTotals'=>$totals,'cashEntries'=>$query->orderByDesc('entry_date')->orderBy('title')->paginate(25,['*'],'cash_page')->withQueryString()];
+  return ['marketplaceFinance'=>$marketplaceFinance,'today'=>$today,'plannedTotals'=>$planned,'debts'=>$debts,'period'=>$month,'cashTotals'=>$totals,'cashEntries'=>$query->orderByDesc('entry_date')->orderBy('title')->paginate(25,['*'],'cash_page')->withQueryString()];
  }
  public function cash(Request $r){$u=$this->owner($r);$d=$r->validate(['title'=>'required|string|max:240','kind'=>'required|in:income,expense','amount'=>'required|numeric|decimal:0,2|min:0.01|max:999999999999.99','currency'=>'required|in:RUB,USD,EUR,CNY,KZT,UAH,BYN','entry_date'=>'required|date_format:Y-m-d','request_key'=>'required|uuid','status'=>'required|in:actual,planned']);
  if($d['status']==='actual' && $d['entry_date']>now(app(Access::class)->settings($r->user())['timezone'])->toDateString())throw ValidationException::withMessages(['entry_date'=>'Фактическая операция не может быть будущей.']);

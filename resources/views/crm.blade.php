@@ -5,6 +5,7 @@
 <main class="crm-live-dashboard"><div class="heading"><div><h1>Главная</h1><p>Обзор бизнеса и ключевые показатели</p></div><form method="get" action="/crm" class="client-filters"><label>Воронка <select name="pipeline">@foreach($pipelines as $p)<option value="{{ $p->id }}" @selected($p->id==$pipeline?->id)>{{ $p->name }}</option>@endforeach</select></label><button class="client-action" @disabled(!$pipeline)>Показать</button></form></div>
 <section class="crm-finance-summary" aria-label="Финансы"><div class="crm-finance-summary-head"><h2>Финансы бизнеса · {{ $financePeriod }}</h2><a class="quick-link" href="/crm/finance?period={{ $financePeriod }}">Открыть финансы</a></div>
 @forelse($finance as $f)<div class="crm-finance-summary-grid">@foreach([['Поступления',$f->income],['Расходы',$f->expense],['Денежный результат',$f->net],['Прогноз месяца',$f->forecast]] as [$label,$value])<div><small>{{ $label }}</small><strong>{{ number_format($value,2,',',' ') }} {{ $f->currency }}</strong></div>@endforeach</div>@empty<p>Нет денежных операций за текущий месяц.</p>@endforelse
+@include('crm-marketplace-finance')
 @foreach($financeDebts as $d)<div class="crm-finance-summary-grid crm-finance-debts"><div><small>К получению · все счета</small><strong>{{ number_format($d->outstanding,2,',',' ') }} {{ $d->currency }}</strong></div><div><small>Просрочено</small><strong>{{ number_format($d->overdue,2,',',' ') }} {{ $d->currency }}</strong></div></div>@endforeach
 <h3>Продажи товаров и услуг</h3>
 @forelse($shopRevenue as $row)
