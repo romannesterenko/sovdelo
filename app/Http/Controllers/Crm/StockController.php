@@ -100,6 +100,12 @@ final class StockController {
   $q=trim($d['q']??'');
   if($q!=='') $query->where(fn($b)=>$b->whereRaw('LOWER(c.name) LIKE ?',['%'.mb_strtolower($q).'%'])->orWhereRaw('LOWER(c.sku) LIKE ?',['%'.mb_strtolower($q).'%']));
   $rows=$query->orderBy('c.name')->orderBy('c.id')->orderBy('m.point_id')->paginate(50)->withQueryString();
+  $valuation=new \App\Services\Crm\StockValuation();$cache=[];
+  foreach($rows as $row){
+   $cache[$row->id]??=$valuation->forProduct($uid,$row->id,$row->currency);
+   $v=$cache[$row->id][$row->point_id]??null;
+   $row->average_cost=$v&&abs($v['qty']-(float)$row->balance)<0.0005&&$row->counted&&$row->balance>0?$v['average']:null;
+  }
   $unmapped=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$uid)->whereNull('s.cancelled_at')->where('i.kind','product')->whereNull('i.catalog_id')->when($point,fn($b)=>$b->where('s.point_id',$point))->count();
   return response()->view('crm-shop-stock',compact('rows','points','point','q','unmapped'))->header('Cache-Control','private, no-store');
  }
