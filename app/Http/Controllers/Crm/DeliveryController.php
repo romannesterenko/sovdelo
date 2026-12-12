@@ -20,7 +20,27 @@ final class DeliveryController {
   if($r->expectsJson())return response()->json(['clients'=>$clients])->header('Cache-Control','no-store');
   return view('crm-deliveries',compact('s','today','date','q','rows','totals','clients'));
  }
+ private function phone($value):string {
+  $p=preg_replace('/[^0-9]/','',(string)$value);return strlen($p)===11&&$p[0]==='8'?'7'.substr($p,1):$p;
+ }
+ public function createClient(Request $r){
+  $this->settings($r,true);$u=$r->user()->id;
+  $d=$r->validate(['name'=>'required|string|max:160','phone'=>'nullable|string|max:80']);$name=trim($d['name']);$phone=$this->phone($d['phone']??'');
+  if($name==='')throw ValidationException::withMessages(['name'=>'Введите имя клиента.']);
+  if(!empty($d['phone'])&&(strlen($phone)<10||strlen($phone)>15))throw ValidationException::withMessages(['phone'=>'Проверьте номер телефона.']);
+  return DB::transaction(function()use($u,$name,$phone){
+   DB::table('users')->where('id',$u)->lockForUpdate()->first();$matches=[];
+   if($phone!=='')foreach(DB::table('crm_clients')->where('user_id',$u)->cursor() as $c)if(in_array($phone,[$this->phone($c->phone),$this->phone($c->extra_phone)],true))$matches[]=$c;
+   if(count($matches)>1||(count($matches)===1&&$matches[0]->archived_at))throw ValidationException::withMessages(['phone'=>'Номер уже есть в базе. Проверьте карточки клиентов.']);
+   if($matches){$c=$matches[0];return response()->json(['id'=>$c->id,'name'=>$c->name,'phone'=>$c->phone,'existing'=>true]);}
+   $stored=$phone===''?null:'+'.$phone;
+   $id=DB::table('crm_clients')->insertGetId(['user_id'=>$u,'name'=>$name,'phone'=>$stored,'type'=>'person','created_at'=>now(),'updated_at'=>now()]);
+   $this->audit($u,'client.created',['client_id'=>$id,'source'=>'delivery']);
+   return response()->json(['id'=>$id,'name'=>$name,'phone'=>$stored,'existing'=>false],201);
+  });
+ }
  public function save(Request $r){
+  if($r->expectsJson()&&$r->input('action')==='create_client')return $this->createClient($r);
   $s=$this->settings($r,true);$u=$r->user()->id;
   $d=$r->validate(['client_id'=>'required|integer|min:1','amount'=>'required|numeric|decimal:0,2|min:0.01|max:999999999999.99','request_key'=>'required|uuid']);
   DB::transaction(function()use($s,$u,$d){
