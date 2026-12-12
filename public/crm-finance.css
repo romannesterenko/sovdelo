@@ -15,3 +15,4 @@
 .finance .finance-operation-controls input[type=date]{box-sizing:border-box;width:100%;min-width:150px;max-width:none}
 .finance .finance-operation-controls .client-action{width:auto;min-width:max-content;white-space:nowrap;overflow-wrap:normal;word-break:normal;flex-shrink:0}
 .finance .finance-operation-table td:nth-child(2){width:150px;min-width:150px}
+.finance-jump{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}.finance-jump a{padding:10px 16px;border:1px solid #356451;border-radius:9px;color:inherit;text-decoration:none}.finance-jump a:first-child{background:#10372a;font-weight:700}.finance-trip{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;align-items:end}.finance-trip label{display:grid;gap:6px}.finance-trip input{width:100%;box-sizing:border-box}.finance-trip button{min-height:40px}.finance section[id]{scroll-margin-top:90px}
