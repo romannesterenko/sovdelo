@@ -71,6 +71,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::get('/shop/stock',[\App\Http\Controllers\Crm\StockController::class,'index']);
  Route::get('/shop/stock/count',[\App\Http\Controllers\Crm\StockController::class,'countForm']);
  Route::post('/shop/stock/count',[\App\Http\Controllers\Crm\StockController::class,'saveCount']);
+ Route::post('/shop/stock/count/batch',[\App\Http\Controllers\Crm\StockController::class,'saveBatch']);
  $shop=\App\Http\Controllers\Crm\ShopController::class;
  $suppliers=\App\Http\Controllers\Crm\SuppliersController::class;
  Route::get('/shop/suppliers',[$suppliers,'index']);
