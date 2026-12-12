@@ -1,0 +1,21 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Движения склада — СовДело</title><link rel="stylesheet" href="{{ asset('crm-shell.css') }}"><link rel="stylesheet" href="{{ asset('crm-shop.css') }}"></head><body class="crm-page">
+@include('crm-navigation')
+<main class="crm-shop"><div class="heading"><div><h1>Складские движения</h1><p>Списания, перемещения и журнал количества</p></div><a class="client-action" href="/crm/shop/stock">К складу</a></div>
+@if(session('stock_saved'))<section class="shop-note">{{ session('stock_saved') }}</section>@endif
+@if($errors->any())<section class="shop-note" role="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</section>@endif
+@php($labels=['receipt'=>'Приёмка','sale'=>'Продажа','count'=>'Инвентаризация','writeoff'=>'Списание','transfer'=>'Перемещение'])
+<form method="get" class="shop-form"><label>Товар<input name="q" value="{{ $q }}" placeholder="Название, артикул, штрихкод"></label><label>Точка<select name="point"><option value="">Все</option>@foreach($points as $p)<option value="{{ $p->id }}" @selected($point===$p->id)>{{ $p->name }}</option>@endforeach</select></label><label>Тип<select name="kind"><option value="">Все</option>@foreach($labels as $k=>$label)<option value="{{ $k }}" @selected($kind===$k)>{{ $label }}</option>@endforeach</select></label><label>С<input type="date" name="from" value="{{ $from }}"></label><label>По<input type="date" name="to" value="{{ $to }}"></label><button class="client-action">Показать</button></form>
+<section class="shop-note"><h2>Новое движение</h2><p>Для выбора товара используйте поиск выше (до 100 результатов). При недостаточном остатке сначала проведите сверку. Операция не меняет кассу или прибыль.</p>
+<form method="post" class="shop-form" action="/crm/shop/stock/moves">
+@csrf
+<input type="hidden" name="request_key" value="{{ old('request_key', (string) Illuminate\Support\Str::uuid()) }}">
+<label>Операция<select name="kind"><option value="writeoff" @selected(old('kind')==='writeoff')>Списание</option><option value="transfer" @selected(old('kind')==='transfer')>Перемещение</option></select></label>
+<label>Товар<select name="catalog_id" required><option value="">Выберите товар</option>@foreach($products as $c)<option value="{{ $c->id }}" @selected(old('catalog_id')==$c->id)>{{ $c->name }} — {{ $c->sku }}</option>@endforeach</select></label>
+<label>Откуда<select name="from_point_id" required><option value="">Выберите точку</option>@foreach($points->where('active',true) as $p)<option value="{{ $p->id }}" @selected(old('from_point_id',$point)==$p->id)>{{ $p->name }}</option>@endforeach</select></label>
+<label>Куда (для перемещения)<select name="to_point_id"><option value="">Не выбрано</option>@foreach($points->where('active',true) as $p)<option value="{{ $p->id }}" @selected(old('to_point_id')==$p->id)>{{ $p->name }}</option>@endforeach</select></label>
+<label>Количество<input type="number" name="quantity" min="0.001" step="0.001" required value="{{ old('quantity') }}"></label><label>Причина<input name="reason" maxlength="500" required value="{{ old('reason') }}"></label><button class="client-action">Провести</button></form></section>
+<section class="shop-note"><h2>Журнал</h2><p>Дата регистрации (серверное время). Отменённые продажи не включены. Перемещение показано одной строкой: расход из исходной точки и приход в конечную.</p><div class="purchase-register"><table><thead><tr><th>Дата</th><th>Тип</th><th>Товар</th><th>Точка</th><th>Количество</th><th>Причина</th></tr></thead><tbody>
+@forelse($rows as $row)
+<tr><td>{{ $row->occurred }}</td><td>{{ $labels[$row->kind] }}</td><td>{{ $row->name }}</td><td>{{ $points->firstWhere('id',$row->point_id)?->name ?? '№'.$row->point_id }} @if($row->to_point_id) → {{ $points->firstWhere('id',$row->to_point_id)?->name ?? '№'.$row->to_point_id }} @endif</td><td>{{ $row->quantity>0?'+':'' }}{{ rtrim(rtrim(number_format($row->quantity,3,'.',''),'0'),'.') }} {{ $row->unit }}</td><td>{{ $row->reason ?? '—' }}</td></tr>
+@empty<tr><td colspan="6">Нет движений.</td></tr>@endforelse
+</tbody></table></div>{{ $rows->links() }}</section></main></div></body></html>
