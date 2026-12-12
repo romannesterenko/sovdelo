@@ -1,8 +1,8 @@
 <section class="registry finance-summary" id="profit">
-<div class="finance-heading"><h2>Результаты бизнеса</h2><form method="get" action="/crm/finance"><label>Месяц <input type="month" name="period" value="{{ $period }}" required></label><button class="client-action">Показать</button></form></div>
+<div class="finance-heading"><h2>Результаты бизнеса</h2></div>
 @php($currencies = $shopFinance->pluck('currency')->merge($deliveryFinance->pluck('currency'))->merge($marketplaceFinance->pluck('currency'))->merge($cashTotals->pluck('currency'))->push($currency)->unique()->sort())
 @foreach($currencies as $cur)
-@php($fmt = fn($n) => number_format((float)$n,2,',',' ').' '.$cur)
+@php($fmt = fn($n) => number_format((float)$n,2,',',' ').' '.($cur==='RUB'?'₽':$cur))
 @php($goods = $shopFinance->where('currency',$cur)->where('kind','product')->sum('revenue'))
 @php($services = $shopFinance->where('currency',$cur)->where('kind','service')->sum('revenue'))
 @php($delivery = $deliveryFinance->where('currency',$cur)->sum('revenue'))

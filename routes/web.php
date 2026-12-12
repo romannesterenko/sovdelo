@@ -29,6 +29,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::post('/finance/trip',[$delivery,'trip']);
  Route::get('/finance',[$finance,'index']);
  Route::post('/finance/cash',[$finance,'cash']);
+ Route::put('/finance/cash/{id}/category',[$finance,'classify'])->whereNumber('id');
  Route::put('/finance/cash/{id}/status',[$finance,'cashStatus'])->whereNumber('id');
  Route::post('/finance',[$finance,'create']);
  Route::post('/finance/{id}/payments',[$finance,'pay'])->whereNumber('id');
