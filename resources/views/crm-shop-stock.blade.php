@@ -1,0 +1,10 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Склад — СовДело</title><link rel="stylesheet" href="{{ asset('crm-shell.css') }}"><link rel="stylesheet" href="{{ asset('crm-shop.css') }}"></head><body class="crm-page">
+@include('crm-navigation')
+<main class="crm-shop"><div class="heading"><div><h1>Склад</h1><p>Расчётные движения товаров по торговым точкам</p></div><a class="client-action" href="/crm/shop">К магазину</a></div>
+<section class="shop-note"><strong>Переходный учёт</strong><p>Остаток рассчитан из всех проведённых приёмок и неотменённых продаж. Начальные остатки ещё не внесены. Это не подтверждённое фактическое наличие. Отрицательные значения требуют инвентаризации.</p><p>Продаж без связи с каталогом: {{ $unmapped }}. Они не включены в остатки.</p></section>
+<form class="shop-form" method="get"><label>Торговая точка<select name="point"><option value="">Все точки</option>@foreach($points as $p)<option value="{{ $p->id }}" @selected($point===$p->id)>{{ $p->name }}</option>@endforeach</select></label><label>Товар<input name="q" value="{{ $q }}" placeholder="Название или артикул"></label><button class="client-action">Показать</button></form>
+<section class="shop-note"><h2>Движения и расчётные остатки</h2><div class="purchase-register"><table><thead><tr><th>Товар</th><th>Точка</th><th>Принято</th><th>Продано</th><th>Расчётный остаток</th></tr></thead><tbody>
+@forelse($rows as $row)
+<tr><td>{{ $row->name }}<br><small>{{ $row->sku }}</small></td><td>{{ $points->firstWhere('id',$row->point_id)?->name ?? 'Точка №'.$row->point_id }}</td><td>{{ rtrim(rtrim(number_format($row->incoming,3,'.',''),'0'),'.') }}</td><td>{{ rtrim(rtrim(number_format($row->outgoing,3,'.',''),'0'),'.') }}</td><td><strong>{{ rtrim(rtrim(number_format($row->balance,3,'.',''),'0'),'.') }} {{ $row->unit }}</strong> @if($row->balance<0)<small style="color:#fca5a5">Требуется сверка</small>@endif</td></tr>
+@empty<tr><td colspan="5">Нет зарегистрированных движений.</td></tr>@endforelse
+</tbody></table></div>{{ $rows->links() }}</section></main></div></body></html>
