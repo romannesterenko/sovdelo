@@ -23,6 +23,10 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::post('/documents',[$docs,'save']);
  Route::put('/documents/{id}',[$docs,'save'])->whereNumber('id');
  $finance=\App\Http\Controllers\Crm\FinanceController::class;
+ $delivery=\App\Http\Controllers\Crm\DeliveryController::class;
+ Route::get('/deliveries',[$delivery,'index']);
+ Route::post('/deliveries',[$delivery,'save']);
+ Route::post('/finance/trip',[$delivery,'trip']);
  Route::get('/finance',[$finance,'index']);
  Route::post('/finance/cash',[$finance,'cash']);
  Route::put('/finance/cash/{id}/status',[$finance,'cashStatus'])->whereNumber('id');

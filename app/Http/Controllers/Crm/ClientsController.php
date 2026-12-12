@@ -41,7 +41,7 @@ final class ClientsController {
   $removed=DB::transaction(function()use($r,$q,$id,$data){
    DB::table('users')->where('id',$r->user()->id)->lockForUpdate()->first();
    $row=(clone $q)->lockForUpdate()->first(); abort_unless($row,404); abort_if($row->version!=$data['version'],409);
-   foreach(['crm_marketplace_orders','crm_deals','crm_activities','crm_documents','crm_client_tasks','crm_client_projects'] as $table) {
+   foreach(['crm_deliveries','crm_marketplace_orders','crm_deals','crm_activities','crm_documents','crm_client_tasks','crm_client_projects'] as $table) {
     if(DB::table($table)->where('client_id',$id)->exists()) return false;
    }
    $this->audit($r,'deleted',$id); $q->delete(); return true;
