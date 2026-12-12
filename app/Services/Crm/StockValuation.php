@@ -9,7 +9,8 @@ final class StockValuation {
   $sale=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$uid)->where('i.catalog_id',$catalog)->whereNull('s.cancelled_at')->where('i.kind','product')->selectRaw("i.id,s.created_at as occurred,'sale' as kind,s.point_id,CAST(NULL AS BIGINT) as destination,i.quantity,NULL as cost,s.currency");
   $count=DB::table('crm_shop_stock_counts')->where('user_id',$uid)->where('catalog_id',$catalog)->selectRaw("id,created_at as occurred,'count' as kind,point_id,CAST(NULL AS BIGINT) as destination,delta as quantity,NULL as cost,NULL as currency");
   $move=DB::table('crm_shop_stock_moves')->where('user_id',$uid)->where('catalog_id',$catalog)->selectRaw("id,created_at as occurred,kind,from_point_id as point_id,to_point_id as destination,quantity,NULL as cost,NULL as currency");
-  $events=DB::query()->fromSub($receipt->unionAll($sale)->unionAll($count)->unionAll($move),'e')->orderBy('occurred')->orderBy('kind')->orderBy('id')->get();
+  $estimate=DB::table('crm_shop_stock_valuations')->where('user_id',$uid)->where('catalog_id',$catalog)->selectRaw("id,created_at as occurred,'valuation' as kind,point_id,CAST(NULL AS BIGINT) as destination,quantity,unit_cost as cost,currency");
+  $events=DB::query()->fromSub($receipt->unionAll($sale)->unionAll($count)->unionAll($move)->unionAll($estimate),'e')->orderBy('occurred')->orderBy('kind')->orderBy('id')->get();
   return self::replay($events,$currency);
  }
  public static function replay(iterable $events,string $currency):array {
@@ -21,7 +22,9 @@ final class StockValuation {
    $affected=[$p];if($dest!==null)$affected[]=$dest;
    // Different operations in the same second have no reliable cross-table ordering.
    $ambiguous=false;foreach($affected as $key){if(isset($last[$key])&&$last[$key][0]===$e->occurred&&$last[$key][1]!==$e->kind)$ambiguous=true;$last[$key]=[$e->occurred,$e->kind];}
-   if($e->kind==='receipt'){
+   if($e->kind==='valuation'){
+    $s['average']=abs($s['qty']-$q)<0.0005 && $q>0 && $e->currency===$currency && !$ambiguous ? (float)$e->cost : null;
+   }elseif($e->kind==='receipt'){
     $s=self::add($s,$q,$e->currency===$currency&&$q>0&&$e->cost!==null?(float)$e->cost/$q:null);
    }elseif($e->kind==='count'){
     $s['qty']+=$q;if($q>0||$s['qty']<=0)$s['average']=null;

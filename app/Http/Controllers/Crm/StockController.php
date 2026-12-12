@@ -87,10 +87,31 @@ final class StockController {
   });
   return redirect('/crm/shop/stock/moves')->with('stock_saved','Движение проведено.');
  }
+ public function saveValuation(Request $r, Access $a) {
+  abort_unless($a->enabled($r->user()) && $a->settings($r->user())['shop_enabled'],404);
+  $uid=$r->user()->id;
+  $d=$r->validate(['reason'=>'required|string|max:500','rows'=>'required|array|max:50','rows.*.point'=>'required|integer','rows.*.catalog'=>'required|integer','rows.*.expected'=>'required|numeric|decimal:0,3','rows.*.cost'=>'nullable|numeric|decimal:0,4|min:0|max:999999999','rows.*.request_key'=>'required|uuid|distinct']);
+  $rows=array_filter($d['rows'],fn($x)=>isset($x['cost']));
+  if(!$rows)throw \Illuminate\Validation\ValidationException::withMessages(['rows'=>'Введите себестоимость.']);
+  DB::transaction(function()use($uid,$d,$rows){
+   \App\Models\User::query()->whereKey($uid)->lockForUpdate()->firstOrFail();$seen=[];
+   foreach($rows as $x){
+    $key=$x['point'].':'.$x['catalog'];abort_if(isset($seen[$key]),422);$seen[$key]=true;
+    $c=DB::table('crm_catalog_items')->where('user_id',$uid)->where('kind','product')->whereNull('archived_at')->where('id',$x['catalog'])->first();abort_unless($c,404);
+    abort_unless(DB::table('crm_shop_directories')->where('user_id',$uid)->where('kind','point')->where('active',true)->where('id',$x['point'])->exists(),404);
+    $old=DB::table('crm_shop_stock_valuations')->where('user_id',$uid)->where('request_key',$x['request_key'])->first();
+    if($old){abort_unless((int)$old->point_id===(int)$x['point']&&(int)$old->catalog_id===(int)$x['catalog']&&(float)$old->unit_cost===(float)$x['cost']&&(float)$old->quantity===(float)$x['expected']&&$old->reason===$d['reason'],409);continue;}
+    $m=$this->totals($uid)->where('point_id',$x['point'])->where('catalog_id',$x['catalog'])->first();
+    if(!$m||!$m->counted||$m->balance<=0||abs($m->balance-$x['expected'])>=0.0005)throw \Illuminate\Validation\ValidationException::withMessages(['rows'=>'Нужен положительный пересчитанный остаток. Обновите страницу.']);
+    DB::table('crm_shop_stock_valuations')->insert(['user_id'=>$uid,'point_id'=>$x['point'],'catalog_id'=>$x['catalog'],'quantity'=>$m->balance,'unit_cost'=>$x['cost'],'currency'=>$c->currency,'reason'=>$d['reason'],'request_key'=>$x['request_key'],'created_at'=>now()->format('Y-m-d H:i:s.u')]);
+   }
+  });
+  return redirect('/crm/shop/stock')->with('stock_saved','Оценка запасов сохранена.');
+ }
  public function index(Request $r, Access $a) {
   abort_unless($a->enabled($r->user()) && $a->settings($r->user())['shop_enabled'],404);
   $uid=$r->user()->id;
-  $d=$r->validate(['point'=>'nullable|integer|min:1','q'=>'nullable|string|max:160']);
+  $d=$r->validate(['point'=>'nullable|integer|min:1','q'=>'nullable|string|max:160','unknown'=>'nullable|boolean']);
   $points=DB::table('crm_shop_directories')->where('user_id',$uid)->where('kind','point')->orderBy('name')->get();
   $point=(int)($d['point']??0);
   abort_if($point && !$points->contains('id',$point),404);
@@ -106,7 +127,9 @@ final class StockController {
    $v=$cache[$row->id][$row->point_id]??null;
    $row->average_cost=$v&&abs($v['qty']-(float)$row->balance)<0.0005&&$row->counted&&$row->balance>0?$v['average']:null;
   }
+  $unknown=(bool)($d['unknown']??false);
+  $history=DB::table('crm_shop_stock_valuations as v')->join('crm_catalog_items as c','c.id','=','v.catalog_id')->where('v.user_id',$uid)->where('c.user_id',$uid)->when($point,fn($b)=>$b->where('v.point_id',$point))->select('v.*','c.name')->orderByDesc('v.id')->limit(30)->get();
   $unmapped=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$uid)->whereNull('s.cancelled_at')->where('i.kind','product')->whereNull('i.catalog_id')->when($point,fn($b)=>$b->where('s.point_id',$point))->count();
-  return response()->view('crm-shop-stock',compact('rows','points','point','q','unmapped'))->header('Cache-Control','private, no-store');
+  return response()->view('crm-shop-stock',compact('rows','points','point','q','unmapped','unknown','history'))->header('Cache-Control','private, no-store');
  }
 }
