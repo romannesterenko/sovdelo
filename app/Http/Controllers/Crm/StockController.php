@@ -4,6 +4,42 @@ use App\Services\Crm\Access;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 final class StockController {
+ private function totals(int $uid) {
+  $incoming=DB::table('crm_shop_receipt_items as i')->join('crm_shop_receipts as r','r.id','=','i.receipt_id')->join('crm_shop_purchases as p','p.id','=','r.purchase_id')->where('p.user_id',$uid)->selectRaw('i.catalog_id, p.point_id, i.quantity as incoming, 0 as outgoing, i.cost as receipt_cost, 0 as adjustment, 0 as counted');
+  $outgoing=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$uid)->whereNull('s.cancelled_at')->where('i.kind','product')->whereNotNull('i.catalog_id')->selectRaw('i.catalog_id, s.point_id, 0 as incoming, i.quantity as outgoing, 0 as receipt_cost, 0 as adjustment, 0 as counted');
+  $adjustments=DB::table('crm_shop_stock_counts')->where('user_id',$uid)->selectRaw('catalog_id, point_id, 0 as incoming, 0 as outgoing, 0 as receipt_cost, delta as adjustment, 1 as counted');
+  $movements=$incoming->unionAll($outgoing)->unionAll($adjustments);
+  return DB::query()->fromSub($movements,'m')->selectRaw('catalog_id, point_id, SUM(incoming) as incoming, SUM(outgoing) as outgoing, SUM(incoming)-SUM(outgoing)+SUM(adjustment) as balance, SUM(adjustment) as adjustment, SUM(counted) as counted, SUM(receipt_cost) as receipt_cost')->groupBy('catalog_id','point_id');
+ }
+ public function countForm(Request $r, Access $a) {
+  abort_unless($a->enabled($r->user()) && $a->settings($r->user())['shop_enabled'],404);
+  $uid=$r->user()->id;
+  $d=$r->validate(['point'=>'nullable|integer','q'=>'nullable|string|max:160']);
+  $points=DB::table('crm_shop_directories')->where('user_id',$uid)->where('kind','point')->where('active',true)->orderBy('name')->get();
+  $point=(int)($d['point']??0); abort_if($point&&!$points->contains('id',$point),404);
+  $q=trim($d['q']??'');
+  $rows=DB::table('crm_catalog_items as c')->leftJoinSub($this->totals($uid)->where('point_id',$point),'m','m.catalog_id','=','c.id')->where('c.user_id',$uid)->where('c.kind','product')->whereNull('c.archived_at')->when($q!=='',fn($b)=>$b->where(fn($x)=>$x->whereRaw('LOWER(c.name) LIKE ?',['%'.mb_strtolower($q).'%'])->orWhereRaw('LOWER(c.sku) LIKE ?',['%'.mb_strtolower($q).'%'])))->select('c.id','c.name','c.sku','c.unit','m.balance','m.counted')->orderBy('c.name')->orderBy('c.id')->paginate(30)->withQueryString();
+  $history=DB::table('crm_shop_stock_counts as h')->join('crm_catalog_items as c','c.id','=','h.catalog_id')->where('h.user_id',$uid)->when($point,fn($b)=>$b->where('h.point_id',$point))->select('h.*','c.name')->orderByDesc('h.id')->limit(30)->get();
+  return response()->view('crm-shop-stock-count',compact('points','point','q','rows','history'))->header('Cache-Control','private, no-store');
+ }
+ public function saveCount(Request $r, Access $a) {
+  abort_unless($a->enabled($r->user()) && $a->settings($r->user())['shop_enabled'],404);
+  $uid=$r->user()->id;
+  $d=$r->validate(['point'=>'required|integer','catalog_id'=>'required|integer','quantity'=>'required|numeric|decimal:0,3|min:0|max:999999999','expected'=>'required|numeric|decimal:0,3','request_key'=>'required|uuid']);
+  DB::transaction(function()use($uid,$d){
+   \App\Models\User::query()->whereKey($uid)->lockForUpdate()->firstOrFail();
+   $old=DB::table('crm_shop_stock_counts')->where('user_id',$uid)->where('request_key',$d['request_key'])->first();
+   if($old){abort_unless((int)$old->point_id===(int)$d['point']&&(int)$old->catalog_id===(int)$d['catalog_id']&&(float)$old->quantity===(float)$d['quantity'],409);return;}
+   abort_unless(DB::table('crm_shop_directories')->where('user_id',$uid)->where('kind','point')->where('active',true)->where('id',$d['point'])->exists(),404);
+   abort_unless(DB::table('crm_catalog_items')->where('user_id',$uid)->where('kind','product')->whereNull('archived_at')->where('id',$d['catalog_id'])->exists(),404);
+   $balance=$this->totals($uid)->where('point_id',$d['point'])->where('catalog_id',$d['catalog_id'])->first()->balance??0;
+   $before=(int)round($balance*1000);$actual=(int)round($d['quantity']*1000);
+   if($before!==(int)round($d['expected']*1000))throw \Illuminate\Validation\ValidationException::withMessages(['quantity'=>'Остаток изменился. Обновите страницу и пересчитайте товар.']);
+   DB::table('crm_shop_stock_counts')->insert(['user_id'=>$uid,'point_id'=>$d['point'],'catalog_id'=>$d['catalog_id'],'quantity'=>$actual/1000,'balance_before'=>$before/1000,'delta'=>($actual-$before)/1000,'request_key'=>$d['request_key'],'created_at'=>now()]);
+  });
+  return redirect('/crm/shop/stock/count?point='.$d['point'])->with('stock_saved','Фактический остаток сохранён.');
+ }
+
  public function index(Request $r, Access $a) {
   abort_unless($a->enabled($r->user()) && $a->settings($r->user())['shop_enabled'],404);
   $uid=$r->user()->id;
@@ -11,11 +47,8 @@ final class StockController {
   $points=DB::table('crm_shop_directories')->where('user_id',$uid)->where('kind','point')->orderBy('name')->get();
   $point=(int)($d['point']??0);
   abort_if($point && !$points->contains('id',$point),404);
-  $incoming=DB::table('crm_shop_receipt_items as i')->join('crm_shop_receipts as r','r.id','=','i.receipt_id')->join('crm_shop_purchases as p','p.id','=','r.purchase_id')->where('p.user_id',$uid)->selectRaw('i.catalog_id, p.point_id, i.quantity as incoming, 0 as outgoing, i.cost as receipt_cost');
-  $outgoing=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$uid)->whereNull('s.cancelled_at')->where('i.kind','product')->whereNotNull('i.catalog_id')->selectRaw('i.catalog_id, s.point_id, 0 as incoming, i.quantity as outgoing, 0 as receipt_cost');
-  $movements=$incoming->unionAll($outgoing);
-  $totals=DB::query()->fromSub($movements,'m')->selectRaw('catalog_id, point_id, SUM(incoming) as incoming, SUM(outgoing) as outgoing, SUM(incoming)-SUM(outgoing) as balance, SUM(receipt_cost) as receipt_cost')->groupBy('catalog_id','point_id');
-  $query=DB::table('crm_catalog_items as c')->joinSub($totals,'m','m.catalog_id','=','c.id')->where('c.user_id',$uid)->where('c.kind','product')->select('c.id','c.name','c.sku','c.unit','c.currency','m.point_id','m.incoming','m.outgoing','m.balance','m.receipt_cost');
+  $totals=$this->totals($uid);
+  $query=DB::table('crm_catalog_items as c')->joinSub($totals,'m','m.catalog_id','=','c.id')->where('c.user_id',$uid)->where('c.kind','product')->select('c.id','c.name','c.sku','c.unit','c.currency','m.point_id','m.incoming','m.outgoing','m.balance','m.receipt_cost','m.adjustment','m.counted');
   if($point) $query->where('m.point_id',$point);
   $q=trim($d['q']??'');
   if($q!=='') $query->where(fn($b)=>$b->whereRaw('LOWER(c.name) LIKE ?',['%'.mb_strtolower($q).'%'])->orWhereRaw('LOWER(c.sku) LIKE ?',['%'.mb_strtolower($q).'%']));
