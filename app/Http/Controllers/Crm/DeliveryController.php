@@ -17,6 +17,7 @@ final class DeliveryController {
   $totals=(clone $base)->groupBy('e.currency')->selectRaw('e.currency, COUNT(*) AS count, SUM(e.amount) AS total')->get();
   $rows=(clone $base)->orderByDesc('d.id')->select('d.created_at','c.name','e.amount','e.currency')->paginate(30)->withQueryString();
   $clients=DB::table('crm_clients')->where('user_id',$u)->whereNull('archived_at')->when($q!=='',fn($b)=>$b->where(fn($x)=>$x->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($q).'%'])->orWhere('phone','like','%'.$q.'%')))->orderBy('name')->limit(50)->get(['id','name','phone']);
+  if($r->expectsJson())return response()->json(['clients'=>$clients])->header('Cache-Control','no-store');
   return view('crm-deliveries',compact('s','today','date','q','rows','totals','clients'));
  }
  public function save(Request $r){

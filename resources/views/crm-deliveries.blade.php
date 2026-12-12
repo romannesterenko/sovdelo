@@ -1,14 +1,17 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Доставки</title><link rel="stylesheet" href="{{ asset('crm-shell.css') }}"><link rel="stylesheet" href="{{ asset('crm-catalog.css') }}"><link rel="stylesheet" href="{{ asset('crm-finance.css') }}"></head><body>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Доставки</title><link rel="stylesheet" href="{{ asset('crm-shell.css') }}"><link rel="stylesheet" href="{{ asset('crm-catalog.css') }}"><link rel="stylesheet" href="{{ asset('crm-finance.css') }}"><link rel="stylesheet" href="{{ asset('crm-deliveries.css') }}"><script defer src="{{ asset('crm-deliveries.js') }}"></script></head><body>
 @include('crm-navigation')
-<main class="catalog finance"><div class="heading"><h1>Доставки</h1><a class="client-action" href="/crm/finance">Финансы</a></div>
-@if(session('delivery_saved'))<p role="status">Выдача сохранена.</p>@endif
-@if($errors->any())<div role="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
-<section class="registry"><h2>Новая выдача</h2><form method="get"><label>Поиск клиента <input name="q" value="{{ $q }}" placeholder="Имя или телефон"></label><button class="client-action">Найти</button> <a href="/crm/clients">База клиентов</a></form>
-<form method="post" action="/crm/deliveries">
+<main class="catalog finance delivery-workspace"><div class="heading"><div><h1>Доставки</h1><p>Быстрая выдача клиентских заказов</p></div><a class="client-action" href="/crm/finance">Финансы</a></div>
+@if(session('delivery_saved'))
+<p class="delivery-notice" role="status">Выдача сохранена. Можно обслуживать следующего клиента.</p>
+@endif
+@if($errors->any())
+<div role="alert" class="delivery-notice">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>
+@endif
+<div class="delivery-metrics"><section class="registry"><span>Выдач за {{ $date }}</span><strong>{{ $totals->sum('count') }}</strong></section><section class="registry"><span>Выручка за день</span>@forelse($totals as $t)<strong>{{ number_format($t->total,2,',',' ') }} {{ $t->currency }}</strong>@empty<strong>0 {{ $s['currency'] }}</strong>@endforelse</section><section class="registry"><span>Средний чек</span>@forelse($totals as $t)<strong>{{ number_format($t->total/$t->count,2,',',' ') }} {{ $t->currency }}</strong>@empty<strong>—</strong>@endforelse</section></div>
+<section class="registry delivery-entry"><h2>Новая выдача</h2><form method="post" action="/crm/deliveries" id="delivery-form">
 @csrf
-<input type="hidden" name="request_key" value="{{ old('request_key',(string)\Illuminate\Support\Str::uuid()) }}"><label>Клиент <select name="client_id" required><option value="">Выберите клиента</option>@foreach($clients as $c)<option value="{{ $c->id }}" @selected(old('client_id')==$c->id)>{{ $c->name }} {{ $c->phone }}</option>@endforeach</select></label><label>Оплата ({{ $s['currency'] }}) <input name="amount" type="number" step="0.01" min="0.01" required value="{{ old('amount') }}"></label><button class="client-action">Зафиксировать выдачу</button></form></section>
-<section class="registry"><h2>Журнал выдач</h2><form method="get"><input type="date" name="date" value="{{ $date }}"><button class="client-action">Показать</button></form>
-@foreach($totals as $t)<p>{{ $t->count }} выдач · <strong>{{ number_format($t->total,2,',',' ') }} {{ $t->currency }}</strong></p>@endforeach
-<table><thead><tr><th>Время</th><th>Клиент</th><th>Оплата</th></tr></thead><tbody>
-@forelse($rows as $row)<tr><td>{{ \Carbon\CarbonImmutable::parse($row->created_at,'UTC')->setTimezone($s['timezone'])->format('H:i') }}</td><td>{{ $row->name }}</td><td>{{ number_format($row->amount,2,',',' ') }} {{ $row->currency }}</td></tr>@empty<tr><td colspan="3">Нет выдач</td></tr>@endforelse
-</tbody></table>{{ $rows->links() }}</section></main></div></body></html>
+<input type="hidden" name="request_key" value="{{ old('request_key',(string)\Illuminate\Support\Str::uuid()) }}">
+<div class="delivery-fields"><div><label for="delivery-search">Клиент</label><input id="delivery-search" type="search" placeholder="Имя или телефон" autocomplete="off"><div id="delivery-results" class="delivery-results" aria-live="polite"></div><select name="client_id" id="delivery-client" required><option value="">Выберите клиента</option>@foreach($clients as $c)<option value="{{ $c->id }}" @selected(old('client_id')==$c->id)>{{ $c->name }} {{ $c->phone }}</option>@endforeach</select><a href="/crm/clients">База клиентов / новый клиент</a></div><div><label for="delivery-amount">Оплата ({{ $s['currency'] }})</label><div class="delivery-tariffs">@foreach([50,100,150,200,250,300] as $price)<button type="button" data-price="{{ $price }}">{{ $price }}</button>@endforeach</div><input id="delivery-amount" name="amount" type="number" step="0.01" min="0.01" required value="{{ old('amount') }}" placeholder="Другая сумма"><button class="client-action delivery-submit">Зафиксировать выдачу</button></div></div></form></section>
+<section class="registry"><div class="delivery-journal"><h2>Журнал выдач</h2><form method="get"><a href="/crm/deliveries">Сегодня</a><input type="date" name="date" value="{{ $date }}"><button class="client-action">Показать</button></form></div><div class="delivery-table"><table><thead><tr><th>Время</th><th>Клиент</th><th>Оплата</th></tr></thead><tbody>
+@forelse($rows as $row)<tr><td>{{ \Carbon\CarbonImmutable::parse($row->created_at,'UTC')->setTimezone($s['timezone'])->format('H:i') }}</td><td>{{ $row->name }}</td><td><strong>{{ number_format($row->amount,2,',',' ') }} {{ $row->currency }}</strong></td></tr>@empty<tr><td colspan="3">Нет выдач за выбранный день</td></tr>@endforelse
+</tbody></table></div>{{ $rows->links() }}</section></main></div></body></html>
