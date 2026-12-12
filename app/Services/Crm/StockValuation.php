@@ -5,9 +5,9 @@ use Illuminate\Support\Facades\DB;
 /** Provisional moving-average valuation; never treats unknown opening stock as free. */
 final class StockValuation {
  public function forProduct(int $uid,int $catalog,string $currency):array {
-  $receipt=DB::table('crm_shop_receipt_items as i')->join('crm_shop_receipts as r','r.id','=','i.receipt_id')->join('crm_shop_purchases as p','p.id','=','r.purchase_id')->where('p.user_id',$uid)->where('i.catalog_id',$catalog)->selectRaw("i.id, r.created_at as occurred, 'receipt' as kind,p.point_id,NULL as destination,i.quantity,i.cost,p.currency");
-  $sale=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$uid)->where('i.catalog_id',$catalog)->whereNull('s.cancelled_at')->where('i.kind','product')->selectRaw("i.id,s.created_at as occurred,'sale' as kind,s.point_id,NULL as destination,i.quantity,NULL as cost,s.currency");
-  $count=DB::table('crm_shop_stock_counts')->where('user_id',$uid)->where('catalog_id',$catalog)->selectRaw("id,created_at as occurred,'count' as kind,point_id,NULL as destination,delta as quantity,NULL as cost,NULL as currency");
+  $receipt=DB::table('crm_shop_receipt_items as i')->join('crm_shop_receipts as r','r.id','=','i.receipt_id')->join('crm_shop_purchases as p','p.id','=','r.purchase_id')->where('p.user_id',$uid)->where('i.catalog_id',$catalog)->selectRaw("i.id, r.created_at as occurred, 'receipt' as kind,p.point_id,CAST(NULL AS BIGINT) as destination,i.quantity,i.cost,p.currency");
+  $sale=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$uid)->where('i.catalog_id',$catalog)->whereNull('s.cancelled_at')->where('i.kind','product')->selectRaw("i.id,s.created_at as occurred,'sale' as kind,s.point_id,CAST(NULL AS BIGINT) as destination,i.quantity,NULL as cost,s.currency");
+  $count=DB::table('crm_shop_stock_counts')->where('user_id',$uid)->where('catalog_id',$catalog)->selectRaw("id,created_at as occurred,'count' as kind,point_id,CAST(NULL AS BIGINT) as destination,delta as quantity,NULL as cost,NULL as currency");
   $move=DB::table('crm_shop_stock_moves')->where('user_id',$uid)->where('catalog_id',$catalog)->selectRaw("id,created_at as occurred,kind,from_point_id as point_id,to_point_id as destination,quantity,NULL as cost,NULL as currency");
   $events=DB::query()->fromSub($receipt->unionAll($sale)->unionAll($count)->unionAll($move),'e')->orderBy('occurred')->orderBy('kind')->orderBy('id')->get();
   return self::replay($events,$currency);
