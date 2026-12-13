@@ -1,20 +1,32 @@
 <section class="registry finance-summary" id="profit">
 <div class="finance-heading"><h2>Результаты бизнеса</h2></div>
-@php($currencies = $shopFinance->pluck('currency')->merge($deliveryFinance->pluck('currency'))->merge($marketplaceFinance->pluck('currency'))->merge($cashTotals->pluck('currency'))->push($currency)->unique()->sort())
+@php($currencies = $shopFinance->pluck('currency')->merge($deliveryFinance->pluck('currency'))->merge($marketplaceFinance->pluck('currency'))->merge($cashTotals->pluck('currency'))->merge($stockLosses->pluck('currency')->filter())->push($currency)->unique()->sort())
 @foreach($currencies as $cur)
 @php($fmt = fn($n) => number_format((float)$n,2,',',' ').' '.($cur==='RUB'?'₽':$cur))
 @php($goods = $shopFinance->where('currency',$cur)->where('kind','product')->sum('revenue'))
+@php($product = $shopFinance->where('currency',$cur)->firstWhere('kind','product'))
+@php($knownRevenue = $product->known_revenue ?? 0)
+@php($knownCost = $product->known_cost ?? 0)
+@php($unknownLines = $product->unknown_lines ?? 0)
+@php($loss = $stockLosses->where('currency',$cur)->sum('cost'))
 @php($services = $shopFinance->where('currency',$cur)->where('kind','service')->sum('revenue'))
 @php($delivery = $deliveryFinance->where('currency',$cur)->sum('revenue'))
 @php($market = $marketplaceFinance->firstWhere('currency',$cur))
 <div class="finance-currency">{{ $cur }}</div>
 <div class="finance-kpis"><div class="finance-kpi"><small>Чистая прибыль бизнеса</small><strong>—</strong><small>Себестоимость и классификация затрат не завершены</small></div><div class="finance-kpi income"><small>Ожидаемая маржа маркетплейсов</small><strong>{{ $fmt($market->expected ?? 0) }}</strong></div><div class="finance-kpi expense"><small>Зарегистрированные денежные расходы</small><strong>{{ $fmt($cashTotals->firstWhere('currency',$cur)->expense ?? 0) }}</strong></div></div>
 <div class="catalog-table"><table><thead><tr><th>Направление</th><th>Выручка / заказы</th><th>Результат до общих расходов</th></tr></thead><tbody>
-<tr><td>Магазин</td><td>{{ $fmt($goods) }}</td><td>— Себестоимость не подключена</td></tr>
+<tr><td>Магазин</td><td>{{ $fmt($goods) }}</td><td>{{ $fmt($knownRevenue - $knownCost) }} <small>По строкам с известной себестоимостью</small></td></tr>
 <tr><td>Услуги</td><td>{{ $fmt($services) }}</td><td>— Прямые затраты не подключены</td></tr>
 <tr><td>Маркетплейсы</td><td>{{ $fmt($market->revenue ?? 0) }} <small>Сумма заказов</small></td><td>{{ $fmt($market->expected ?? 0) }} <small>Ожидаемая маржа</small></td></tr>
 <tr><td>Доставки</td><td>{{ $fmt($delivery) }}</td><td>{{ $fmt($delivery) }} <small>До общих расходов</small></td></tr>
 </tbody></table></div>
+<div class="finance-kpis">
+<div class="finance-kpi"><small>Себестоимость известных продаж</small><strong>{{ $fmt($knownCost) }}</strong></div>
+<div class="finance-kpi"><small>Выручка без себестоимости</small><strong>{{ $fmt($goods - $knownRevenue) }}</strong><small>Строк: {{ $unknownLines }}</small></div>
+<div class="finance-kpi"><small>Покрытие выручки себестоимостью</small><strong>{{ $goods > 0 ? number_format(100 * $knownRevenue / $goods,1,',',' ') . '%' : '—' }}</strong></div>
+<div class="finance-kpi expense"><small>Известные списания и недостачи</small><strong>{{ $fmt($loss) }}</strong></div>
+</div>
 @endforeach
+<p>Складские потери без известной стоимости или валюты: {{ $stockLosses->sum('unknown_lines') }} операций за период (все валюты). Не включены в денежную оценку.</p>
 <p>Закупка запасов не уменьшает прибыль до продажи. Платежи клиентов маркетплейсов не являются заработком. Расходы на поездки общие для всех направлений. Полный расчёт прибыли пока недоступен.</p>
 </section>
