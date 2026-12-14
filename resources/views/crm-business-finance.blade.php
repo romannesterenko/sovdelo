@@ -3,6 +3,10 @@
 @php($currencies = $shopFinance->pluck('currency')->merge($deliveryFinance->pluck('currency'))->merge($marketplaceFinance->pluck('currency'))->merge($marketplaceRealized->pluck('currency'))->merge($cashTotals->pluck('currency'))->merge($stockLosses->pluck('currency')->filter())->push($currency)->unique()->sort())
 @foreach($currencies as $cur)
 @php($fmt = fn($n) => number_format((float)$n,2,',',' ').' '.($cur==='RUB'?'₽':$cur))
+@php($expenses = $expenseTotals->where('currency',$cur))
+@php($operating = $expenses->whereNotNull('expense_category')->whereNotIn('expense_category',$nonOperatingCategories)->sum('total'))
+@php($interest = $expenses->where('expense_category','interest')->sum('total'))
+@php($unclassified = $expenses->whereNull('expense_category')->sum('total'))
 @php($goods = $shopFinance->where('currency',$cur)->where('kind','product')->sum('revenue'))
 @php($product = $shopFinance->where('currency',$cur)->firstWhere('kind','product'))
 @php($knownRevenue = $product->known_revenue ?? 0)
@@ -23,6 +27,10 @@
 <tr><td>Доставки</td><td>{{ $fmt($delivery) }}</td><td>{{ $fmt($delivery) }} <small>До общих расходов</small></td></tr>
 </tbody></table></div>
 <div class="finance-kpis">
+<div class="finance-kpi expense"><small>Общие операционные расходы (оплаченные)</small><strong>{{ $fmt($operating) }}</strong></div>
+<div class="finance-kpi expense"><small>Проценты по кредитам (оплаченные)</small><strong>{{ $fmt($interest) }}</strong></div>
+<div class="finance-kpi"><small>Расходы без категории</small><strong>{{ $fmt($unclassified) }}</strong></div>
+<div class="finance-kpi"><small>Прямые затраты, отмеченные как уже учтённые</small><strong>{{ $fmt($expenses->whereIn('expense_category',['service_direct','marketplace_direct'])->sum('total')) }}</strong></div>
 <div class="finance-kpi"><small>Маркетплейсы: выручка по выдачам</small><strong>{{ $fmt($realized->revenue ?? 0) }}</strong></div>
 <div class="finance-kpi"><small>Маркетплейсы: расчётная стоимость выдач</small><strong>{{ $fmt($realized->cost ?? 0) }}</strong><small>Без оценки: {{ $realized->unknown_quantity ?? 0 }} шт.</small></div>
 <div class="finance-kpi"><small>Себестоимость известных продаж</small><strong>{{ $fmt($knownCost) }}</strong></div>

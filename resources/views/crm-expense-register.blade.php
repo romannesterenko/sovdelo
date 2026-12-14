@@ -1,7 +1,7 @@
-<section class="registry"><h2>Расходы за выбранный месяц</h2><p>Закупки и основной долг не относятся к операционным расходам. Старые записи классифицируйте вручную.</p>
+<section class="registry"><h2>Расходы за выбранный месяц</h2><p>Прямые затраты, уже включённые в себестоимость или маржу, отмечайте отдельно. Старые записи классифицируйте вручную.</p>
 <div class="finance-kpis">
 @foreach($expenseTotals->groupBy('currency') as $cur=>$items)
-@foreach(['Операционные расходы'=>$items->whereNotNull('expense_category')->whereNotIn('expense_category',['stock','principal'])->sum('total'),'Закупки и основной долг'=>$items->whereIn('expense_category',['stock','principal'])->sum('total'),'Без категории'=>$items->whereNull('expense_category')->sum('total')] as $label=>$amount)
+@foreach(['Операционные расходы'=>$items->whereNotNull('expense_category')->whereNotIn('expense_category',$nonOperatingCategories)->sum('total'),'Проценты по кредитам'=>$items->where('expense_category','interest')->sum('total'),'Закупки, основной долг и переводы'=>$items->whereIn('expense_category',['stock','principal','transfer'])->sum('total'),'Уже учтённые прямые затраты'=>$items->whereIn('expense_category',['service_direct','marketplace_direct'])->sum('total'),'Без категории'=>$items->whereNull('expense_category')->sum('total')] as $label=>$amount)
 <div class="finance-kpi expense"><small>{{ $label }}</small><strong>{{ number_format((float)$amount,2,',',' ') }} {{ $cur==='RUB'?'₽':$cur }}</strong></div>
 @endforeach
 @endforeach
