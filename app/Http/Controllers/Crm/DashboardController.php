@@ -41,7 +41,7 @@ final class DashboardController {
   $mp=\App\Services\Crm\MarketplaceFinance::payments($uid,$monthStart,$today,$clock->timezoneName)->select('o.currency')->selectRaw("'income' AS kind, p.amount, 'actual' AS status");
   $marketplaceFinance=\App\Services\Crm\MarketplaceFinance::summary($uid,$monthStart,$today,$clock->timezoneName);
   $finance=DB::query()->fromSub($manual->unionAll($payments)->unionAll($mp),'cash')->select('currency')->selectRaw("SUM(CASE WHEN status='actual' AND kind='income' THEN amount ELSE 0 END) AS income, SUM(CASE WHEN status='actual' AND kind='expense' THEN amount ELSE 0 END) AS expense, SUM(CASE WHEN status='actual' THEN CASE WHEN kind='income' THEN amount ELSE -amount END ELSE 0 END) AS net, SUM(CASE WHEN kind='income' THEN amount ELSE -amount END) AS forecast")->groupBy('currency')->orderBy('currency')->get();
-  $balances=DB::table('crm_invoices')->where('user_id',$uid)->select('currency','due_date')->selectRaw('amount-COALESCE((SELECT SUM(amount) FROM crm_invoice_payments WHERE invoice_id=crm_invoices.id),0) AS balance');
+  $balances=DB::table('crm_invoices')->where('user_id',$uid)->whereNull('cancelled_at')->select('currency','due_date')->selectRaw('amount-COALESCE((SELECT SUM(amount) FROM crm_invoice_payments WHERE invoice_id=crm_invoices.id),0) AS balance');
   $financeDebts=DB::query()->fromSub($balances,'balances')->where('balance','>',0)->select('currency')->selectRaw('SUM(balance) AS outstanding, SUM(CASE WHEN due_date < ? THEN balance ELSE 0 END) AS overdue',[$today])->groupBy('currency')->orderBy('currency')->get();
   $financePeriod=$clock->format('Y-m');
   // POS revenue is separate from the cash ledger until source reconciliation exists.

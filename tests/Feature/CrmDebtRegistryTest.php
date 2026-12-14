@@ -17,6 +17,7 @@ final class CrmDebtRegistryTest extends TestCase {
    $id=DB::table('crm_invoices')->insertGetId(['user_id'=>$a->id,'client_id'=>$c,'title'=>'Test debt','currency'=>$currency,'amount'=>$amount]);
    if($amount===100)DB::table('crm_invoice_payments')->insert(['invoice_id'=>$id,'amount'=>30,'paid_date'=>'2026-01-01','request_key'=>(string)Str::uuid()]);
   }
+  DB::table('crm_invoices')->insert(['user_id'=>$a->id,'client_id'=>$c,'title'=>'Cancelled debt','currency'=>'RUB','amount'=>999,'cancelled_at'=>now()]);
   $rows=DebtRegistry::balances($a->id,$c)->keyBy('currency');
   $this->assertEquals(120,$rows['RUB']->balance);
   $this->assertEquals(2,$rows['RUB']->documents);

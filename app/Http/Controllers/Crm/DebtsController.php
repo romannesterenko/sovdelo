@@ -17,6 +17,7 @@ final class DebtsController {
   $state=$d['state']??'open'; if($state==='open')$base->whereRaw('amount>paid'); elseif($state==='closed')$base->whereRaw('amount<=paid');
   $groups=(clone $base)->whereRaw('amount>paid')->selectRaw('client_id,client_name,phone,currency,SUM(amount-paid) AS balance,COUNT(*) AS documents')->groupBy('client_id','client_name','phone','currency')->orderBy('client_name')->paginate(30,['*'],'clients_page')->withQueryString();
   $rows=$base->orderBy('client_name')->orderBy('source')->orderByDesc('id')->paginate(30)->withQueryString();
-  return view('crm-debts',compact('groups','rows','totals','today','q','state','settings'));
+  $overlap=DB::table('crm_invoices as i')->where('i.user_id',$u)->whereNull('i.cancelled_at')->whereExists(fn($q)=>$q->selectRaw('1')->from('crm_marketplace_orders as o')->whereColumn('o.user_id','i.user_id')->whereColumn('o.deal_id','i.deal_id'))->count();
+  return view('crm-debts',compact('overlap','groups','rows','totals','today','q','state','settings'));
  }
 }
