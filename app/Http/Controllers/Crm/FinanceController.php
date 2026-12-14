@@ -33,7 +33,7 @@ final class FinanceController {
    $losses=$losses->concat($loss->groupBy('cost_currency')->selectRaw('cost_currency AS currency, SUM(cost_snapshot) AS cost, SUM(CASE WHEN cost_snapshot IS NULL OR cost_currency IS NULL THEN 1 ELSE 0 END) AS unknown_lines')->get());
   }
   $deliveryFinance=DB::table('crm_deliveries as d')->join('crm_cash_entries as e','e.id','=','d.cash_entry_id')->where('d.user_id',$u)->where('e.user_id',$u)->where('e.status','actual')->where('e.kind','income')->whereBetween('e.entry_date',[$start,$end])->where('e.entry_date','<=',now($tz)->toDateString())->groupBy('e.currency')->selectRaw('e.currency,SUM(e.amount) AS revenue')->get();
-  $saleCash=(clone $sales)->selectRaw("sale_date AS entry_date, CONCAT('Продажа ',number) AS title,currency,'income' AS kind,total AS amount,id,'actual' AS status,'shop' AS source");
+  $saleCash=(clone $sales)->whereNull('invoice_id')->selectRaw("sale_date AS entry_date, CONCAT('Продажа ',number) AS title,currency,'income' AS kind,total AS amount,id,'actual' AS status,'shop' AS source");
   $query=DB::query()->fromSub($manual->unionAll($paid)->unionAll($mp)->unionAll($saleCash),'cash');
   $today=now(app(Access::class)->settings($r->user())['timezone'])->toDateString();
   $totals=(clone $query)->where('status','actual')->where('entry_date','<=',$today)->select('currency')->selectRaw("SUM(CASE WHEN kind='income' THEN amount ELSE 0 END) AS income, SUM(CASE WHEN kind='expense' THEN amount ELSE 0 END) AS expense, SUM(CASE WHEN kind='income' THEN amount ELSE -amount END) AS net")->groupBy('currency')->orderBy('currency')->get();
