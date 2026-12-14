@@ -69,6 +69,9 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::put('/clients/{id}/contacts/{contact}', [\App\Http\Controllers\Crm\ContactsController::class,'save'])->whereNumber(['id','contact']);
  Route::delete('/clients/{id}/contacts/{contact}', [\App\Http\Controllers\Crm\ContactsController::class,'delete'])->whereNumber(['id','contact']);
  Route::get('/shop', [\App\Http\Controllers\Crm\ShopController::class,'index']);
+ Route::get('/shop/needs',[\App\Http\Controllers\Crm\NeedsController::class,'index']);
+ Route::post('/shop/needs',[\App\Http\Controllers\Crm\NeedsController::class,'save']);
+ Route::put('/shop/needs/{id}',[\App\Http\Controllers\Crm\NeedsController::class,'save'])->whereNumber('id');
  Route::post('/shop/stock/valuation',[\App\Http\Controllers\Crm\StockController::class,'saveValuation']);
  Route::get('/shop/stock',[\App\Http\Controllers\Crm\StockController::class,'index']);
  Route::get('/shop/stock/moves',[\App\Http\Controllers\Crm\StockController::class,'moves']);
