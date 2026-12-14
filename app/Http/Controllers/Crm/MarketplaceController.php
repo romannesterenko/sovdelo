@@ -26,6 +26,7 @@ final class MarketplaceController {
   }
   $paidQuery=DB::table('crm_marketplace_order_payments')->where('kind','customer_payment')->selectRaw('order_id, SUM(amount) as paid')->groupBy('order_id');
   $summary=(clone $orders)->leftJoinSub($paidQuery,'p','p.order_id','=','crm_marketplace_orders.id')->selectRaw('COALESCE(SUM(agreed_total),0) as total, COALESCE(SUM(COALESCE(p.paid,0)),0) as paid, COALESCE(SUM(CASE WHEN agreed_total > COALESCE(p.paid,0) THEN agreed_total-COALESCE(p.paid,0) ELSE 0 END),0) as debt')->first();
+  if ($request->filled('order')) { $request->validate(['order'=>'integer|min:1']); $list->where('o.id',$request->query('order')); }
   $filter=$request->query('payment','all');
   $list->leftJoinSub($paidQuery,'p','p.order_id','=','o.id');
   if ($filter==='unpaid') $list->whereRaw('COALESCE(p.paid,0) < o.agreed_total');
@@ -85,8 +86,10 @@ final class MarketplaceController {
    $order=DB::table('crm_marketplace_orders')->where('user_id',$u->id)->where('id',$id)->lockForUpdate()->first(); abort_unless($order,404);
    $existing=DB::table('crm_marketplace_order_payments')->where('order_id',$id)->where('request_key',$data['request_key'])->first();
    if ($existing) { abort_unless($existing->kind==='customer_payment' && (int)round($existing->amount*100)===(int)round($data['amount']*100) && $existing->method===$data['method'],409); return; }
+   $allowed=DB::selectOne("SELECT CASE WHEN CAST(? AS numeric)+COALESCE(SUM(amount),0)<=CAST(? AS numeric) THEN 1 ELSE 0 END AS allowed FROM crm_marketplace_order_payments WHERE order_id=? AND kind='customer_payment'",[$data['amount'],$order->agreed_total,$id]);
+   if (!(int)$allowed->allowed) throw \Illuminate\Validation\ValidationException::withMessages(['amount'=>'Оплата превышает остаток заказа.']);
    DB::table('crm_marketplace_order_payments')->insert(['order_id'=>$id,'kind'=>'customer_payment','amount'=>$data['amount'],'method'=>$data['method'],'request_key'=>$data['request_key'],'paid_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
   });
-  return redirect('/crm/marketplaces#order-'.$id)->with('mp_success','Оплата сохранена.');
+  return redirect('/crm/marketplaces?order='.$id.'#order-'.$id)->with('mp_open_order',$id)->with('mp_success','Оплата сохранена.');
  }
 }
