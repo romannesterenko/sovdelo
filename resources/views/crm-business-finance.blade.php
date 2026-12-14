@@ -9,6 +9,7 @@
 @php($knownCost = $product->known_cost ?? 0)
 @php($unknownLines = $product->unknown_lines ?? 0)
 @php($loss = $stockLosses->where('currency',$cur)->sum('cost'))
+@php($serviceRow = $shopFinance->where('currency',$cur)->where('kind','service')->first())
 @php($services = $shopFinance->where('currency',$cur)->where('kind','service')->sum('revenue'))
 @php($delivery = $deliveryFinance->where('currency',$cur)->sum('revenue'))
 @php($realized = $marketplaceRealized->firstWhere('currency',$cur))
@@ -17,7 +18,7 @@
 <div class="finance-kpis"><div class="finance-kpi"><small>Чистая прибыль бизнеса</small><strong>—</strong><small>Себестоимость и классификация затрат не завершены</small></div><div class="finance-kpi income"><small>Прогноз маржи заказов месяца (включая частично выданные)</small><strong>{{ $fmt($market->expected ?? 0) }}</strong></div><div class="finance-kpi expense"><small>Зарегистрированные денежные расходы</small><strong>{{ $fmt($cashTotals->firstWhere('currency',$cur)->expense ?? 0) }}</strong></div></div>
 <div class="catalog-table"><table><thead><tr><th>Направление</th><th>Выручка / заказы</th><th>Результат до общих расходов</th></tr></thead><tbody>
 <tr><td>Магазин</td><td>{{ $fmt($goods) }}</td><td>{{ $fmt($knownRevenue - $knownCost) }} <small>По строкам с известной себестоимостью</small></td></tr>
-<tr><td>Услуги</td><td>{{ $fmt($services) }}</td><td>— Прямые затраты не подключены</td></tr>
+<tr><td>Услуги</td><td>{{ $fmt($services) }}</td><td>{{ $fmt(($serviceRow->known_revenue ?? 0) - ($serviceRow->known_cost ?? 0)) }} <small>По известным затратам; без оценки: {{ $fmt($services - ($serviceRow->known_revenue ?? 0)) }} ({{ $serviceRow->unknown_lines ?? 0 }} строк)</small></td></tr>
 <tr><td>Маркетплейсы</td><td>{{ $fmt($market->revenue ?? 0) }} <small>Сумма заказов</small></td><td>{{ $fmt(($realized->revenue ?? 0) - ($realized->cost ?? 0)) }} <small>Маржа по выдачам периода (расчётная)</small></td></tr>
 <tr><td>Доставки</td><td>{{ $fmt($delivery) }}</td><td>{{ $fmt($delivery) }} <small>До общих расходов</small></td></tr>
 </tbody></table></div>
