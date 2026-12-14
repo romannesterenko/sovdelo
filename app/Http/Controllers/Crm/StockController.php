@@ -4,7 +4,7 @@ use App\Services\Crm\Access;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 final class StockController {
- private function totals(int $uid) {
+ public function totals(int $uid) {
   $incoming=DB::table('crm_shop_receipt_items as i')->join('crm_shop_receipts as r','r.id','=','i.receipt_id')->join('crm_shop_purchases as p','p.id','=','r.purchase_id')->where('p.user_id',$uid)->selectRaw('i.catalog_id, p.point_id, i.quantity as incoming, 0 as outgoing, i.cost as receipt_cost, 0 as adjustment, 0 as counted');
   $outgoing=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$uid)->whereNull('s.cancelled_at')->where('i.kind','product')->whereNotNull('i.catalog_id')->selectRaw('i.catalog_id, s.point_id, 0 as incoming, i.quantity as outgoing, 0 as receipt_cost, 0 as adjustment, 0 as counted');
   $adjustments=DB::table('crm_shop_stock_counts')->where('user_id',$uid)->selectRaw('catalog_id, point_id, 0 as incoming, 0 as outgoing, 0 as receipt_cost, delta as adjustment, 1 as counted');
