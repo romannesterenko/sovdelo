@@ -99,6 +99,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::get('/shop/sales',[$sales,'index']);
  Route::get('/shop/sales/new',[$sales,'form']);
  Route::get('/shop/sales/search',[$sales,'search']);
+ Route::get('/shop/sales/expected',[$sales,'expected']);
  Route::get('/shop/sales/{id}',[$sales,'show'])->whereNumber('id');
  Route::post('/shop/sales/recover',[$sales,'recover']);
  Route::post('/shop/sales',[$sales,'save']);
