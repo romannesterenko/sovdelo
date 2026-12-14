@@ -50,6 +50,28 @@ final class MarketplaceController {
   });
   return redirect('/crm/marketplaces')->with($removed?'mp_success':'mp_error',$removed?'Заказ удалён.':'Удаление запрещено: есть связанная сделка или движение товара.');
  }
+ public function movement(Request $request, Access $access, int $id) {
+  $u=$request->user(); abort_unless($access->enabled($u)&&$access->settings($u)['marketplace_enabled'],404);
+  $data=$request->validate(['kind'=>'required|in:arrived,received','quantity'=>'required|integer|min:1|max:1000000','request_key'=>'required|uuid','version'=>'required|integer|min:1']);
+  $orderId=DB::transaction(function() use ($u,$id,$data) {
+   DB::table('users')->where('id',$u->id)->lockForUpdate()->first();
+   $order=DB::table('crm_marketplace_orders as o')->join('crm_marketplace_order_items as i','i.order_id','=','o.id')->where('o.user_id',$u->id)->where('i.id',$id)->select('o.id')->first(); abort_unless($order,404);
+   DB::table('crm_marketplace_orders')->where('id',$order->id)->lockForUpdate()->first();
+   $item=DB::table('crm_marketplace_order_items')->where('id',$id)->lockForUpdate()->first(); abort_unless($item,404);
+   $existing=DB::table('crm_marketplace_item_events')->where('item_id',$id)->where('request_key',$data['request_key'])->first();
+   if ($existing) { abort_unless($existing->kind===$data['kind'] && (int)$existing->quantity===(int)$data['quantity'],409); return $order->id; }
+   if ((int)$item->version!==(int)$data['version']) throw \Illuminate\Validation\ValidationException::withMessages(['quantity'=>'Позиция изменилась. Обновите страницу.']);
+   $arrived=(int)$item->arrived_quantity; $received=(int)$item->received_quantity; $active=(int)$item->quantity-(int)$item->cancelled_quantity;
+   $available=$data['kind']==='arrived'?$active-$arrived:$arrived-$received;
+   if ((int)$data['quantity']>$available) throw \Illuminate\Validation\ValidationException::withMessages(['quantity'=>'Количество превышает доступный остаток для операции.']);
+   if ($data['kind']==='arrived') $arrived+=(int)$data['quantity']; else $received+=(int)$data['quantity'];
+   $status=$received===$active?'received':($arrived===$active?'arrived':'in_transit');
+   DB::table('crm_marketplace_order_items')->where('id',$id)->update(['arrived_quantity'=>$arrived,'received_quantity'=>$received,'status'=>$status,'version'=>$item->version+1,'updated_at'=>now()]);
+   DB::table('crm_marketplace_item_events')->insert(['item_id'=>$id,'actor_id'=>$u->id,'kind'=>$data['kind'],'source'=>'manual','quantity'=>$data['quantity'],'request_key'=>$data['request_key'],'occurred_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+   return $order->id;
+  });
+  return redirect('/crm/marketplaces#order-'.$orderId)->with('mp_success','Движение товара сохранено.')->with('mp_open_order',$orderId);
+ }
  public function payment(Request $request, Access $access, int $id) {
   $u=$request->user(); abort_unless($access->enabled($u)&&$access->settings($u)['marketplace_enabled'],404);
   $data=$request->validate(['amount'=>['required','numeric','min:0.01','max:10000000','decimal:0,2'],'method'=>'required|in:cash,card,transfer','request_key'=>'required|uuid']);
