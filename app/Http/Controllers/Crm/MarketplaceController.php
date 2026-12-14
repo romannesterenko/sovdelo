@@ -30,11 +30,12 @@ final class MarketplaceController {
   $list->leftJoinSub($paidQuery,'p','p.order_id','=','o.id');
   if ($filter==='unpaid') $list->whereRaw('COALESCE(p.paid,0) < o.agreed_total');
   if ($filter==='paid') $list->whereRaw('COALESCE(p.paid,0) >= o.agreed_total');
+  if ($request->query('ready')==='1') $list->whereExists(function($i){$i->selectRaw('1')->from('crm_marketplace_order_items as ready')->whereColumn('ready.order_id','o.id')->whereColumn('ready.received_quantity','>','ready.issued_quantity');});
   $rows=$list->orderByDesc('o.id')->paginate(25)->withQueryString();
   $ids=$rows->pluck('id');
   $positions=DB::table('crm_marketplace_order_items')->whereIn('order_id',$ids)->orderBy('id')->get()->groupBy('order_id');
   $payments=DB::table('crm_marketplace_order_payments')->whereIn('order_id',$ids)->where('kind','customer_payment')->selectRaw('order_id, SUM(amount) as paid')->groupBy('order_id')->pluck('paid','order_id');
-  return response()->view('crm-marketplaces',['settings'=>$settings,'orderCount'=>$orders->count(),'counts'=>$counts,'rows'=>$rows,'positions'=>$positions,'payments'=>$payments,'q'=>$q,'summary'=>$summary,'filter'=>$filter,'history'=>DB::table('crm_marketplace_order_payments')->whereIn('order_id',$ids)->where('kind','customer_payment')->orderByDesc('id')->get()->groupBy('order_id')])->header('Cache-Control','private, no-store');
+  return response()->view('crm-marketplaces',['settings'=>$settings,'orderCount'=>$orders->count(),'counts'=>$counts,'rows'=>$rows,'positions'=>$positions,'payments'=>$payments,'q'=>$q,'summary'=>$summary,'filter'=>$filter,'movementHistory'=>DB::table('crm_marketplace_item_events')->whereIn('item_id',$positions->flatten()->pluck('id'))->whereIn('kind',['arrived','received','issued'])->orderByDesc('id')->get()->groupBy('item_id'),'history'=>DB::table('crm_marketplace_order_payments')->whereIn('order_id',$ids)->where('kind','customer_payment')->orderByDesc('id')->get()->groupBy('order_id')])->header('Cache-Control','private, no-store');
  }
  public function destroy(Request $request, Access $access, int $id) {
   $u=$request->user(); abort_unless($access->enabled($u)&&$access->settings($u)['marketplace_enabled'],404);
@@ -52,7 +53,7 @@ final class MarketplaceController {
  }
  public function movement(Request $request, Access $access, int $id) {
   $u=$request->user(); abort_unless($access->enabled($u)&&$access->settings($u)['marketplace_enabled'],404);
-  $data=$request->validate(['kind'=>'required|in:arrived,received','quantity'=>'required|integer|min:1|max:1000000','request_key'=>'required|uuid','version'=>'required|integer|min:1']);
+  $data=$request->validate(['kind'=>'required|in:arrived,received,issued','quantity'=>'required|integer|min:1|max:1000000','request_key'=>'required|uuid','version'=>'required|integer|min:1','allow_debt'=>'nullable|accepted']);
   $orderId=DB::transaction(function() use ($u,$id,$data) {
    DB::table('users')->where('id',$u->id)->lockForUpdate()->first();
    $order=DB::table('crm_marketplace_orders as o')->join('crm_marketplace_order_items as i','i.order_id','=','o.id')->where('o.user_id',$u->id)->where('i.id',$id)->select('o.id')->first(); abort_unless($order,404);
@@ -61,16 +62,21 @@ final class MarketplaceController {
    $existing=DB::table('crm_marketplace_item_events')->where('item_id',$id)->where('request_key',$data['request_key'])->first();
    if ($existing) { abort_unless($existing->kind===$data['kind'] && (int)$existing->quantity===(int)$data['quantity'],409); return $order->id; }
    if ((int)$item->version!==(int)$data['version']) throw \Illuminate\Validation\ValidationException::withMessages(['quantity'=>'Позиция изменилась. Обновите страницу.']);
-   $arrived=(int)$item->arrived_quantity; $received=(int)$item->received_quantity; $active=(int)$item->quantity-(int)$item->cancelled_quantity;
-   $available=$data['kind']==='arrived'?$active-$arrived:$arrived-$received;
+   $issued=(int)$item->issued_quantity; $arrived=(int)$item->arrived_quantity; $received=(int)$item->received_quantity; $active=(int)$item->quantity-(int)$item->cancelled_quantity;
+   $available=$data['kind']==='arrived'?$active-$arrived:($data['kind']==='received'?$arrived-$received:$received-$issued);
    if ((int)$data['quantity']>$available) throw \Illuminate\Validation\ValidationException::withMessages(['quantity'=>'Количество превышает доступный остаток для операции.']);
-   if ($data['kind']==='arrived') $arrived+=(int)$data['quantity']; else $received+=(int)$data['quantity'];
-   $status=$received===$active?'received':($arrived===$active?'arrived':'in_transit');
-   DB::table('crm_marketplace_order_items')->where('id',$id)->update(['arrived_quantity'=>$arrived,'received_quantity'=>$received,'status'=>$status,'version'=>$item->version+1,'updated_at'=>now()]);
-   DB::table('crm_marketplace_item_events')->insert(['item_id'=>$id,'actor_id'=>$u->id,'kind'=>$data['kind'],'source'=>'manual','quantity'=>$data['quantity'],'request_key'=>$data['request_key'],'occurred_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+   if ($data['kind']==='issued') {
+    $total=DB::table('crm_marketplace_orders')->where('id',$order->id)->value('agreed_total');
+    $paid=DB::table('crm_marketplace_order_payments')->where('order_id',$order->id)->where('kind','customer_payment')->sum('amount');
+    if (round(($total-$paid)*100)>0 && empty($data['allow_debt'])) throw \Illuminate\Validation\ValidationException::withMessages(['quantity'=>'Заказ оплачен не полностью. Подтвердите выдачу с задолженностью.']);
+    $issued+=(int)$data['quantity'];
+   } elseif ($data['kind']==='arrived') $arrived+=(int)$data['quantity']; else $received+=(int)$data['quantity'];
+   $status=$issued===$active?'issued':($received===$active?'received':($arrived===$active?'arrived':'in_transit'));
+   DB::table('crm_marketplace_order_items')->where('id',$id)->update(['arrived_quantity'=>$arrived,'received_quantity'=>$received,'issued_quantity'=>$issued,'status'=>$status,'version'=>$item->version+1,'updated_at'=>now()]);
+   DB::table('crm_marketplace_item_events')->insert(['item_id'=>$id,'actor_id'=>$u->id,'kind'=>$data['kind'],'source'=>'manual','quantity'=>$data['quantity'],'request_key'=>$data['request_key'],'occurred_at'=>now(),'details'=>$data['kind']==='issued'?json_encode(['debt_confirmed'=>!empty($data['allow_debt'])],JSON_THROW_ON_ERROR):null,'created_at'=>now(),'updated_at'=>now()]);
    return $order->id;
   });
-  return redirect('/crm/marketplaces#order-'.$orderId)->with('mp_success','Движение товара сохранено.')->with('mp_open_order',$orderId);
+  return redirect('/crm/marketplaces?q='.urlencode((string)DB::table('crm_marketplace_orders')->where('id',$orderId)->value('number')).'#order-'.$orderId)->with('mp_success','Движение товара сохранено.')->with('mp_open_order',$orderId);
  }
  public function payment(Request $request, Access $access, int $id) {
   $u=$request->user(); abort_unless($access->enabled($u)&&$access->settings($u)['marketplace_enabled'],404);

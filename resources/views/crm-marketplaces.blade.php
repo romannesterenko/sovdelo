@@ -8,11 +8,11 @@
 <article><small>Задолженность</small><strong class="mp-debt">{{ $fmt($summary->debt) }}</strong></article>
 <article><small>В пути</small><strong>{{ $counts->transit }} шт.</strong></article>
 </section>
-<div class="mp-tabs"><a class="active" href="/crm/marketplaces">Заказы</a><a href="/crm/marketplaces?payment=unpaid">Должники</a><span>Доставки · {{ $counts->arrived }}</span><span>Приёмка · {{ $counts->received }}</span><span>Выдано · {{ $counts->issued }}</span></div>
+<div class="mp-tabs"><a class="active" href="/crm/marketplaces">Заказы</a><a href="/crm/marketplaces?payment=unpaid">Должники</a><span>Доставки · {{ $counts->arrived }}</span><a href="/crm/marketplaces?ready=1">К выдаче · {{ $counts->received }}</a><span>Выдано · {{ $counts->issued }}</span></div>
 @if(session('mp_success'))<p role="status" class="mp-notice">{{ session('mp_success') }}</p>@endif
 @if(session('mp_error'))<p role="alert" class="mp-notice mp-debt">{{ session('mp_error') }}</p>@endif
 @if($errors->any())<div role="alert" class="mp-notice mp-debt">{{ $errors->first() }}</div>@endif
-<form method="get" class="mp-search"><input name="q" value="{{ $q }}" placeholder="Клиент, номер, артикул или товар" maxlength="200"><select name="payment" aria-label="Статус оплаты">@foreach(['all'=>'Все оплаты','unpaid'=>'Есть задолженность','paid'=>'Оплачены'] as $k=>$label)<option value="{{ $k }}" @selected($filter===$k)>{{ $label }}</option>@endforeach</select><button class="mp-btn primary">Найти</button><a class="mp-btn" href="/crm/marketplaces">Сбросить</a></form>
+<form method="get" class="mp-search"><input name="q" value="{{ $q }}" placeholder="Клиент, номер, артикул или товар" maxlength="200"><label><input type="checkbox" name="ready" value="1" @checked(request('ready')==='1')> К выдаче</label><select name="payment" aria-label="Статус оплаты">@foreach(['all'=>'Все оплаты','unpaid'=>'Есть задолженность','paid'=>'Оплачены'] as $k=>$label)<option value="{{ $k }}" @selected($filter===$k)>{{ $label }}</option>@endforeach</select><button class="mp-btn primary">Найти</button><a class="mp-btn" href="/crm/marketplaces">Сбросить</a></form>
 @forelse($rows as $order)
 @php
 $lines=$positions->get($order->id,collect()); $paid=(float)$payments->get($order->id,0); $debt=max(0,$order->agreed_total-$paid); $cost=$lines->contains(fn($i)=>$i->actual_unit_price===null)?null:$lines->sum(fn($i)=>(float)$i->actual_unit_price*$i->quantity); $qty=$lines->sum('quantity'); $transit=$qty-$lines->sum('cancelled_quantity')-$lines->sum('arrived_quantity');
@@ -21,15 +21,25 @@ $lines=$positions->get($order->id,collect()); $paid=(float)$payments->get($order
 <div class="mp-detail"><div class="mp-fin"><div><small>Получено</small><strong>{{ $fmt($paid) }}</strong></div><div><small>Остаток к оплате</small><strong class="mp-debt">{{ $fmt($debt) }}</strong></div><div><small>Переплата</small><strong>{{ $fmt(max(0,$paid-$order->agreed_total)) }}</strong></div><div><small>Закупка (расчётная)</small><strong>{{ $cost===null?'—':$fmt($cost) }}</strong></div><div><small>Расчётный заработок</small><strong>{{ $cost===null?'—':$fmt($order->agreed_total-$cost-$order->extra_cost) }}</strong></div></div>
 <div class="mp-columns"><section><h2>Товары</h2>@foreach($lines as $item)
 <div class="mp-line">@if($item->image_path)<img src="/crm/marketplaces/photo/{{ $item->id }}" loading="lazy" alt="">@else<div class="mp-no-photo">Нет фото</div>@endif<div><strong>{{ $item->name }}</strong><p>{{ strtoupper($item->platform) }}@if($item->article !== null && $item->article !== '') · {{ $item->article }}@endif @if($item->variant) · {{ $item->variant }}@endif</p><small>{{ $item->quantity }} шт. · Обычная: {{ $item->regular_unit_price===null?'—':$fmt($item->regular_unit_price) }} / закупка: {{ $item->actual_unit_price===null?'—':$fmt($item->actual_unit_price) }} за шт.</small><p>В пути: {{ $item->quantity-$item->cancelled_quantity-$item->arrived_quantity }} · Прибыло: {{ $item->arrived_quantity-$item->received_quantity }} · Получено: {{ $item->received_quantity-$item->issued_quantity }} · Выдано: {{ $item->issued_quantity }} · Отменено: {{ $item->cancelled_quantity }}</p>
-@foreach(['arrived'=>['Прибыло на маркетплейс',$item->quantity-$item->cancelled_quantity-$item->arrived_quantity],'received'=>['Принято в магазине',$item->arrived_quantity-$item->received_quantity]] as $kind=>$operation)
+@foreach(['arrived'=>['Прибыло на маркетплейс',$item->quantity-$item->cancelled_quantity-$item->arrived_quantity],'received'=>['Принято в магазине',$item->arrived_quantity-$item->received_quantity],'issued'=>['Выдать клиенту',$item->received_quantity-$item->issued_quantity]] as $kind=>$operation)
 @if($operation[1]>0)
 <form method="post" action="/crm/marketplaces/items/{{ $item->id }}/movement" class="mp-search">
 @csrf
 <input type="hidden" name="kind" value="{{ $kind }}"><input type="hidden" name="version" value="{{ $item->version }}"><input type="hidden" name="request_key" value="{{ \Illuminate\Support\Str::uuid() }}">
-<input type="number" name="quantity" min="1" max="{{ $operation[1] }}" value="{{ $operation[1] }}" required aria-label="Количество"><button class="mp-btn" type="submit">{{ $operation[0] }}</button>
+<input type="number" name="quantity" min="1" max="{{ $operation[1] }}" value="{{ $operation[1] }}" required aria-label="Количество">@if($kind==='issued' && $debt>0)
+<label><input type="checkbox" name="allow_debt" value="1" required> Выдать с долгом {{ $fmt($debt) }}</label>
+@endif
+<button class="mp-btn" type="submit">{{ $operation[0] }}</button>
 </form>
 @endif
 @endforeach
+<details><summary>История движений</summary>
+@forelse($movementHistory->get($item->id,collect()) as $event)
+<p>{{ ['arrived'=>'Прибыло','received'=>'Принято','issued'=>'Выдано'][$event->kind] }}: {{ $event->quantity }} шт. · {{ \Illuminate\Support\Carbon::parse($event->occurred_at)->timezone($settings['timezone'])->format('d.m.Y H:i') }}</p>
+@empty
+<p>Движений пока нет.</p>
+@endforelse
+</details>
 </div></div>
 @endforeach</section><section class="mp-payment"><h2>Принять оплату</h2><form method="post" action="/crm/marketplaces/{{ $order->id }}/payment">
 @csrf
