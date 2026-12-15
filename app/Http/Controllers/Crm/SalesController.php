@@ -33,8 +33,24 @@ final class SalesController {
   if($period==='month')$base->whereBetween('s.sale_date',[$today->copy()->startOfMonth()->toDateString(),$today->toDateString()]);
   if(!empty($d['q'])){$term='%'.mb_strtolower(trim($d['q'])).'%';$base->where(fn($q)=>$q->whereRaw('LOWER(i.name) LIKE ?',[$term])->orWhereRaw('LOWER(i.sku) LIKE ?',[$term])->orWhereRaw('LOWER(s.number) LIKE ?',[$term]));}
   $totals=(clone $base)->selectRaw('s.currency, COUNT(*) as missing_count, SUM(i.total) as revenue')->groupBy('s.currency')->get();
+  $groups=(clone $base)->selectRaw('i.catalog_id,i.name,i.sku,i.kind,i.unit,s.currency,COUNT(*) as lines,SUM(i.quantity) as quantity,SUM(i.total) as revenue')->groupBy('i.catalog_id','i.name','i.sku','i.kind','i.unit','s.currency')->orderByDesc('revenue')->limit(100)->get();
   $rows=$base->select('i.*','s.number','s.sale_date','s.currency')->orderByDesc('s.sale_date')->orderByDesc('i.id')->paginate(50)->withQueryString();
-  return response()->view('crm-shop-missing-costs',compact('rows','totals','period','d'))->header('Cache-Control','private, no-store');
+  return response()->view('crm-shop-missing-costs',compact('rows','totals','period','d','groups'))->header('Cache-Control','private, no-store');
+ }
+ public function fillMissingCost(Request $r,Access $a,int $id){
+  $u=$this->owner($r,$a);
+  $d=$r->validate(['unit_cost'=>'required|numeric|decimal:0,6|min:0|max:9999999','reason'=>'required|string|max:500','confirmed'=>'required|accepted','period'=>'nullable|in:month,all','q'=>'nullable|string|max:120']);
+  DB::transaction(function()use($u,$id,$d){
+   User::query()->whereKey($u)->lockForUpdate()->firstOrFail();
+   $line=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$u)->where('i.id',$id)->whereNull('s.cancelled_at')->select('i.*','s.currency')->first();
+   abort_unless($line,404);
+   abort_unless($line->cost_snapshot===null,409,'Себестоимость уже заполнена. Обновите страницу.');
+   $unit=round((float)$d['unit_cost'],6);$cost=round($unit*(float)$line->quantity,2);
+   $changed=DB::table('crm_shop_sale_items')->where('id',$id)->whereNull('cost_snapshot')->update(['unit_cost_snapshot'=>$unit,'cost_snapshot'=>$cost]);
+   abort_unless($changed===1,409);
+   DB::table('crm_audit_events')->insert(['user_id'=>$u,'event'=>'shop.sale.cost_filled','details'=>json_encode(['sale_id'=>$line->sale_id,'item_id'=>$id,'unit_cost'=>$unit,'cost'=>$cost,'currency'=>$line->currency,'reason'=>$d['reason']],JSON_THROW_ON_ERROR),'created_at'=>now()]);
+  });
+  return redirect('/crm/shop/sales/missing-costs?'.http_build_query(['period'=>$d['period']??'month','q'=>$d['q']??'']))->with('cost_notice','Себестоимость сохранена.');
  }
  public function cancel(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$d=$r->validate(['reason'=>'required|string|max:500']);DB::transaction(function()use($u,$id,$d,$r,$a){User::query()->whereKey($u)->lockForUpdate()->firstOrFail();$sale=$this->sales($u)->where('id',$id)->lockForUpdate()->first();abort_unless($sale,404);if($sale->cancelled_at)return;
  if($sale->invoice_id){
