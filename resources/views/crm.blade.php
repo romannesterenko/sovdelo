@@ -13,8 +13,10 @@
 @foreach([['Выручка магазина',$row->revenue],['Товары',$row->products],['Услуги',$row->services]] as [$label,$value])
 <div><small>{{ $label }}</small><strong>{{ number_format($value,2,',',' ') }} {{ $row->currency }}</strong></div>
 @endforeach
-<div><small>Чистая прибыль</small><strong>Не рассчитана</strong><small>Нет полной себестоимости и классификации расходов</small></div>
+<div><small>{{ $row->missing_count ? 'Валовая прибыль по учтённым строкам' : 'Валовая прибыль' }}</small><strong>{{ $row->known_count ? number_format($row->known_profit,2,',',' ').' '.$row->currency : 'Нет данных' }}</strong><small>До общих расходов</small></div>
 </div>
+@if($row->missing_count)<p><a class="quick-link" href="/crm/shop/sales/missing-costs">Без себестоимости: {{ $row->missing_count }} поз. · {{ number_format($row->missing_revenue,2,',',' ') }} {{ $row->currency }} — проверить</a></p>@endif
+<p>Чистая прибыль не рассчитана: необходим учёт общих расходов.</p>
 @empty
 <p>Нет продаж магазина за текущий месяц.</p>
 @endforelse

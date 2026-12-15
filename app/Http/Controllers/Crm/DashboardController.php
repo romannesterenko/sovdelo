@@ -47,7 +47,7 @@ final class DashboardController {
   // POS revenue is separate from the cash ledger until source reconciliation exists.
   $shopRevenue=DB::table('crm_shop_sales as s')->join('crm_shop_sale_items as l','l.sale_id','=','s.id')
    ->where('s.user_id',$uid)->whereNull('s.cancelled_at')->whereBetween('s.sale_date',[$monthStart,$today])
-   ->select('s.currency')->selectRaw("SUM(l.total) AS revenue, SUM(CASE WHEN l.kind='product' THEN l.total ELSE 0 END) AS products, SUM(CASE WHEN l.kind='service' THEN l.total ELSE 0 END) AS services")
+   ->select('s.currency')->selectRaw("SUM(l.total) AS revenue, SUM(CASE WHEN l.kind='product' THEN l.total ELSE 0 END) AS products, SUM(CASE WHEN l.kind='service' THEN l.total ELSE 0 END) AS services, SUM(CASE WHEN l.cost_snapshot IS NULL THEN 1 ELSE 0 END) AS missing_count, SUM(CASE WHEN l.cost_snapshot IS NULL THEN l.total ELSE 0 END) AS missing_revenue, SUM(CASE WHEN l.cost_snapshot IS NOT NULL THEN l.total-l.cost_snapshot ELSE 0 END) AS known_profit, SUM(CASE WHEN l.cost_snapshot IS NOT NULL THEN 1 ELSE 0 END) AS known_count")
    ->groupBy('s.currency')->orderBy('s.currency')->get();
   $plannedExpenses=DB::table('crm_cash_entries')->where('user_id',$uid)->where('status','planned')->where('kind','expense')->whereBetween('entry_date',[$monthStart,$monthEnd])->orderBy('entry_date')->orderBy('id')->limit(8)->get();
   return response()->view('crm',compact('clientCount','taskCount','activeCount','sales','pipelines','pipeline','stages','total','days','events','schedule','today','finance','financeDebts','financePeriod','shopRevenue','plannedExpenses','marketplaceFinance'))->header('Cache-Control','private, no-store');

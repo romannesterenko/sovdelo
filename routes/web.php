@@ -99,6 +99,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::post('/shop/invoices/{id}/recognize',[$invoices,'recognize'])->whereNumber('id');
  $sales=\App\Http\Controllers\Crm\SalesController::class;
  Route::get('/shop/sales',[$sales,'index']);
+ Route::get('/shop/sales/missing-costs',[$sales,'missingCosts']);
  Route::get('/shop/sales/new',[$sales,'form']);
  Route::get('/shop/sales/search',[$sales,'search']);
  Route::get('/shop/sales/expected',[$sales,'expected']);

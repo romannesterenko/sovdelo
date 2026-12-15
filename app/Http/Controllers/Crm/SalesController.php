@@ -26,6 +26,16 @@ final class SalesController {
   $rows=$base->orderByDesc('sale_date')->orderByDesc('id')->paginate(30)->withQueryString();
   return response()->view('crm-shop-sales',compact('rows','stats','kindStats','period','from','to','d'))->header('Cache-Control','private, no-store');
  }
+ public function missingCosts(Request $r,Access $a){
+  $u=$this->owner($r,$a);$today=now($a->settings($r->user())['timezone']);
+  $d=$r->validate(['period'=>'nullable|in:month,all','q'=>'nullable|string|max:120']);$period=$d['period']??'month';
+  $base=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$u)->whereNull('s.cancelled_at')->whereNull('i.cost_snapshot');
+  if($period==='month')$base->whereBetween('s.sale_date',[$today->copy()->startOfMonth()->toDateString(),$today->toDateString()]);
+  if(!empty($d['q'])){$term='%'.mb_strtolower(trim($d['q'])).'%';$base->where(fn($q)=>$q->whereRaw('LOWER(i.name) LIKE ?',[$term])->orWhereRaw('LOWER(i.sku) LIKE ?',[$term])->orWhereRaw('LOWER(s.number) LIKE ?',[$term]));}
+  $totals=(clone $base)->selectRaw('s.currency, COUNT(*) as missing_count, SUM(i.total) as revenue')->groupBy('s.currency')->get();
+  $rows=$base->select('i.*','s.number','s.sale_date','s.currency')->orderByDesc('s.sale_date')->orderByDesc('i.id')->paginate(50)->withQueryString();
+  return response()->view('crm-shop-missing-costs',compact('rows','totals','period','d'))->header('Cache-Control','private, no-store');
+ }
  public function cancel(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$d=$r->validate(['reason'=>'required|string|max:500']);DB::transaction(function()use($u,$id,$d,$r,$a){User::query()->whereKey($u)->lockForUpdate()->firstOrFail();$sale=$this->sales($u)->where('id',$id)->lockForUpdate()->first();abort_unless($sale,404);if($sale->cancelled_at)return;
  if($sale->invoice_id){
   $today=now($a->settings($r->user())['timezone'])->toDateString();
