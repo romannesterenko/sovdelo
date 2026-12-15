@@ -49,6 +49,7 @@ final class SalesController {
   $catalog=DB::table('crm_catalog_items')->where('user_id',$u)->where('kind','product')->whereNull('archived_at');
   $ids=(clone $catalog)->where(fn($q)=>$q->whereRaw('LOWER(name) LIKE ?', ['%'.$term.'%'])->orWhereRaw('LOWER(sku) LIKE ?', ['%'.$term.'%'])->orWhere('barcode',$term)->orWhereIn('id',DB::table('crm_catalog_barcodes')->where('user_id',$u)->where('barcode',$term)->select('item_id')))->limit(100)->pluck('id');
   $rows=DB::table('crm_shop_needs')->where('user_id',$u)->where('status','ordered')->where(fn($q)=>$q->whereRaw('LOWER(name) LIKE ?', ['%'.$term.'%'])->orWhereIn('catalog_id',$ids))->orderBy('expected_date')->orderBy('id')->limit(50)->get(['id','catalog_id','name','quantity','supplier_name','supplier_order_id','expected_date']);
+  foreach($rows as $row){$row->quantity=(float)DB::table('crm_shop_needs')->where('user_id',$u)->where('id',$row->id)->selectRaw('quantity-received_quantity-cancelled_quantity as remaining')->value('remaining');}
   $ids=$ids->merge($rows->pluck('catalog_id')->filter())->unique()->values();
   $stock=DB::query()->fromSub((new StockController())->totals($u),'s')->whereIn('catalog_id',$ids)->when($point,fn($q)=>$q->where('point_id',$point))->groupBy('catalog_id')->selectRaw('catalog_id,sum(balance) as balance')->pluck('balance','catalog_id');
   $balances=[];foreach((clone $catalog)->whereIn('id',$ids)->pluck('id') as $id)$balances[$id]=(float)($stock[$id]??0);

@@ -29,7 +29,7 @@ final class SupplierAssortmentController {
    $rows[$k]=$row;
   };
   foreach($purchases as $p)if($key($p->supplier_id,'')===$supplier)$add($p,$p->created_at,$p->price,$p->quantity,$p->status==='received'?0:max(0,(float)$p->quantity-(float)($received[$p->id]??0)),0,null,'Закупка');
-  foreach($needs as $n)if($key($n->supplier_id,$n->supplier_name)===$supplier)$add($n,$n->ordered_at,$n->price,$n->quantity,$n->status==='ordered'?(float)$n->quantity:0,$n->status==='needed'?(float)$n->quantity:0,$n->status==='ordered'?$n->expected_date:null,'Потребность');
+  foreach($needs as $n)if($key($n->supplier_id,$n->supplier_name)===$supplier)$add($n,$n->ordered_at,$n->price,$n->quantity,$n->status==='ordered'?max(0,(float)$n->quantity-(float)$n->received_quantity-(float)$n->cancelled_quantity):0,$n->status==='needed'?(float)$n->quantity:0,$n->status==='ordered'?$n->expected_date:null,'Потребность');
   $q=trim($d['q']??'');$filter=$d['filter']??'all';
   $rows=collect($rows)->filter(fn($x)=>($q===''||mb_stripos($x['name'],$q)!==false)&&match($filter){'empty'=>$x['balance']!==null&&$x['balance']<=0,'ordered'=>$x['pending']>0,'unlinked'=>$x['catalog_id']===null,default=>true})->sortBy('name');
   $supplierId=str_starts_with($supplier,'id:')?(int)substr($supplier,3):null;

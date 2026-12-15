@@ -72,6 +72,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::get('/shop/supplier-assortment',[\App\Http\Controllers\Crm\SupplierAssortmentController::class,'index']);
  Route::get('/shop/supplier-orders',[\App\Http\Controllers\Crm\SupplierOrdersController::class,'index']);
  Route::post('/shop/supplier-orders',[\App\Http\Controllers\Crm\SupplierOrdersController::class,'store']);
+ Route::post('/shop/supplier-orders/{id}/receive',[\App\Http\Controllers\Crm\SupplierOrdersController::class,'receive']);
  Route::get('/shop/needs',[\App\Http\Controllers\Crm\NeedsController::class,'index']);
  Route::post('/shop/needs',[\App\Http\Controllers\Crm\NeedsController::class,'save']);
  Route::put('/shop/needs/{id}',[\App\Http\Controllers\Crm\NeedsController::class,'save'])->whereNumber('id');
