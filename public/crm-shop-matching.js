@@ -10,11 +10,11 @@
   const byId=new Map(catalog.map(c=>[String(c.id),c]));
   const compatible=c=>!unit||norm(c.unit)===unit;
   const mapped=sku&&supplier.value?articles.find(h=>String(h.supplier_id)===supplier.value&&String(h.supplier_sku).trim()===sku):null;
-  if(mapped){const c=byId.get(String(mapped.catalog_id));if(!c||mapped.archived_at)return {label:'Связанный товар в архиве или недоступен'};if(!compatible(c))return {label:'Различаются единицы учёта: '+c.name};return {id:String(c.id),label:'Сохранённый артикул поставщика: '+c.name};}
+  if(mapped){const c=byId.get(String(mapped.catalog_id));if(c&&!mapped.archived_at&&compatible(c)&&name&&norm(c.name)===name)return {id:String(c.id),label:'Сохранённый артикул и название: '+c.name};}
   const historical=sku&&supplier.value? [...new Set(history.filter(h=>String(h.supplier_id)===supplier.value&&String(h.supplier_sku).trim()===sku).map(h=>String(h.catalog_id)))].map(id=>byId.get(id)).filter(Boolean):[];
   const exact=sku?catalog.filter(c=>String(c.sku??'').trim()===sku):[];
   const names=name?catalog.filter(c=>norm(c.name)===name):[];
-  const group=historical.length?historical:exact.length?exact:names;
+  const group=name?names:[];
   if(!group.length)return {label:'Нет точного совпадения'};
   if(group.length!==1)return {label:'Несколько совпадений — выберите вручную'};
   const c=group[0];

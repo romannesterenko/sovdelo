@@ -20,7 +20,8 @@ final class PurchasesController {
   $sku=trim((string)$sku); if($sku===''||!$catalog)return;
   $key=['user_id'=>$u,'supplier_id'=>$supplier,'supplier_sku'=>$sku];
   $existing=DB::table('crm_supplier_articles')->where($key)->first();
-  if($existing && (int)$existing->catalog_id!==$catalog)throw ValidationException::withMessages(['items'=>'Артикул поставщика '.$sku.' уже связан с другим товаром. Снимите отметку запоминания или исправьте соответствие.']);
+  // Legacy single-article mapping is retained; variants are matched by exact name and purchase history.
+  if($existing)return;
   if(!$existing)DB::table('crm_supplier_articles')->insert($key+['catalog_id'=>$catalog,'created_at'=>now(),'updated_at'=>now()]);
  }
  private function creationPlan(int $u,int $id):array {
@@ -33,10 +34,11 @@ final class PurchasesController {
   foreach($rows as $line){
    $sku=trim((string)$line->supplier_sku);$name=$norm($line->name);$reason=null;
    if(!$name||!trim((string)$line->unit)||$line->retail_price===null||mb_strlen($sku)>80)$reason='Проверьте название, единицу, артикул и розничную цену';
-   elseif($sku!==''&&in_array($sku,$articles,true))$reason='Артикул поставщика уже связан с товаром — сопоставьте вручную';
-   elseif($catalog->contains(fn($c)=>($sku!==''&&$norm($c->sku)===$norm($sku))||$norm($c->name)===$name))$reason='Возможный дубль в каталоге (включая архив)';
-   elseif($rows->contains(fn($r)=>$r->id!==$line->id&&(($sku!==''&&$norm($r->supplier_sku)===$norm($sku))||$norm($r->name)===$name)))$reason='Повтор в накладной — сопоставьте вручную';
-   $plan[]=['line'=>$line,'sku'=>$sku?:null,'reason'=>$reason];
+   elseif($rows->contains(fn($r)=>$r->id!==$line->id&&$norm($r->name)===$name))$reason='Одинаковое название в накладной — сопоставьте вручную';
+   $candidates=$catalog->filter(fn($c)=>$norm($c->name)===$name||($sku!==''&&$norm($c->sku)===$norm($sku)))->pluck('name')->all();
+   $warning=$candidates?'Возможное совпадение: '.implode('; ',$candidates):null;
+   if(!$warning&&$sku!==''&&(in_array($sku,$articles,true)||$rows->contains(fn($r)=>$r->id!==$line->id&&$norm($r->supplier_sku)===$norm($sku))))$warning='Общий артикул поставщика — подтвердите отдельную разновидность';
+   $plan[]=['line'=>$line,'sku'=>$sku?:null,'reason'=>$reason,'warning'=>$warning];
   }return $plan;
  }
  public function catalogPreview(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$purchase=$this->purchases($u)->where('id',$id)->first();abort_unless($purchase,404);abort_unless($purchase->status==='draft',409);$plan=$this->creationPlan($u,$id);return response()->view('crm-shop-catalog-preview',compact('purchase','plan'))->header('Cache-Control','private, no-store');}
