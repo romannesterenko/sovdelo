@@ -48,7 +48,7 @@ final class PurchasesController {
  }
  public function receive(Request $r,Access $a,int $id){
   $u=$this->owner($r,$a);
-  $d=$r->validate(['version'=>'required|integer','request_key'=>'required|uuid','quantities'=>'required|array|max:100','quantities.*'=>'nullable|numeric|decimal:0,3|min:0|max:999999']);
+  $d=$r->validate(['version'=>'required|integer','request_key'=>'required|uuid','quantities'=>'required|array|max:100','quantities.*'=>'nullable|numeric|decimal:0,3|min:0|max:999999'],['quantities.required'=>'Нет доступных позиций для приёмки. Сначала сопоставьте товары с каталогом.']);
   return DB::transaction(function()use($u,$id,$d){
    User::query()->whereKey($u)->lockForUpdate()->firstOrFail();
    $p=$this->purchases($u)->where('id',$id)->first(); abort_unless($p,404);
@@ -74,5 +74,5 @@ final class PurchasesController {
    return redirect('/crm/shop/purchases/'.$id);
   });
  }
- public function status(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$d=$r->validate(['version'=>'required|integer','status'=>'required|in:ordered,in_transit,cancelled']);return DB::transaction(function()use($r,$u,$id,$d){User::query()->whereKey($u)->lockForUpdate()->firstOrFail();$p=$this->purchases($u)->where('id',$id)->first();abort_unless($p,404);$allowed=['draft'=>['ordered','cancelled'],'ordered'=>['in_transit','cancelled'],'in_transit'=>['cancelled']];abort_unless((int)$p->version===(int)$d['version']&&in_array($d['status'],$allowed[$p->status]??[],true),409);$this->purchases($u)->where('id',$id)->update(['status'=>$d['status'],'version'=>$p->version+1,'updated_at'=>now()]);return $r->expectsJson()?response()->json($this->purchases($u)->where('id',$id)->first()):redirect('/crm/shop/purchases/'.$id);});}
+ public function status(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$d=$r->validate(['version'=>'required|integer','status'=>'required|in:draft,ordered,in_transit,cancelled']);return DB::transaction(function()use($r,$u,$id,$d){User::query()->whereKey($u)->lockForUpdate()->firstOrFail();$p=$this->purchases($u)->where('id',$id)->first();abort_unless($p,404);$allowed=['draft'=>['ordered','cancelled'],'ordered'=>['draft','in_transit','cancelled'],'in_transit'=>['draft','cancelled']];abort_unless((int)$p->version===(int)$d['version']&&in_array($d['status'],$allowed[$p->status]??[],true),409);if($d['status']==='draft')abort_if($p->supplier_order_id || DB::table('crm_shop_receipts')->where('purchase_id',$id)->exists(),409);$this->purchases($u)->where('id',$id)->update(['status'=>$d['status'],'version'=>$p->version+1,'updated_at'=>now()]);return $r->expectsJson()?response()->json($this->purchases($u)->where('id',$id)->first()):redirect('/crm/shop/purchases/'.$id);});}
 }

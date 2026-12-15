@@ -80,6 +80,12 @@ class CrmShopTest extends TestCase {
   $this->get("$base/$id")->assertOk()->assertSee('369/1');
   $this->putJson("$base/$id/status",['version'=>1,'status'=>'ordered'])->assertOk();
   $this->putJson("$base/$id",$data+['version'=>1])->assertStatus(409);
+  $this->get("$base/$id")->assertOk()->assertSee('Вернуть в черновик')->assertDontSee('Подтвердить приёмку');
+  $this->postJson("$base/$id/receive",['version'=>2,'request_key'=>(string)\Illuminate\Support\Str::uuid()])->assertUnprocessable()->assertJsonValidationErrors('quantities');
+  $this->putJson("$base/$id/status",['version'=>2,'status'=>'draft'])->assertOk();
+  $this->assertDatabaseHas('crm_shop_purchases',['id'=>$id,'status'=>'draft','total'=>946]);
+  $this->assertDatabaseHas('crm_shop_purchase_items',['purchase_id'=>$id,'supplier_sku'=>'369/1','quantity'=>48]);
+  $this->get("$base/$id")->assertOk()->assertSee('Создать товары каталога');
   $this->actingAs($b)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
   $this->get("$base/$id")->assertNotFound();
   $this->postJson($base,$data)->assertUnprocessable();

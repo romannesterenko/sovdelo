@@ -12,11 +12,17 @@ $received = $receiptRows->groupBy('purchase_item_id')->map(fn($rows)=>$rows->sum
 <input type="hidden" name="request_key" value="{{ \Illuminate\Support\Str::uuid() }}">
 <div class="purchase-register"><table><thead><tr><th>Товар</th><th>По накладной</th><th>Получено</th><th>Принимаем сейчас</th></tr></thead><tbody>
 @foreach($items as $item)
-@php($remaining = max(0,round($item->quantity-($received[$item->id]??0),3)))
+@php
+$remaining = max(0,round($item->quantity-($received[$item->id]??0),3));
+@endphp
 <tr><td>{{ $item->name }} @if(!$item->catalog_id)<small> — не связан с каталогом</small>@endif</td><td>{{ $item->quantity }} {{ $item->unit }}</td><td>{{ $received[$item->id]??0 }}</td><td><input type="number" min="0" max="{{ $remaining }}" step="0.001" name="quantities[{{ $item->id }}]" value="{{ $remaining }}" @disabled(!$item->catalog_id || !$remaining)></td></tr>
 @endforeach
 </tbody></table></div>
+@if($items->contains(fn($item)=>$item->catalog_id && round($item->quantity-($received[$item->id]??0),3)>0))
 <button class="client-action">Подтвердить приёмку</button>
+@else
+<p role="status">Нет доступных позиций для приёмки. Если товары не сопоставлены, верните закупку в черновик и свяжите их с каталогом.</p>
+@endif
 </form>
 @elseif($purchase->status==='draft')
 <p>Свяжите товары с каталогом, сохраните черновик и переведите закупку в статус «Заказано».</p>
