@@ -63,6 +63,9 @@ final class SupplierOrdersController {
   return DB::transaction(function()use($u,$id,$d,$a,$r){
    User::query()->whereKey($u)->lockForUpdate()->firstOrFail();
    $order=$this->orders($u)->where('id',$id)->first();abort_unless($order,404);
+   $hash=hash('sha256',json_encode($d,JSON_THROW_ON_ERROR));
+   $old=DB::table('crm_audit_events')->where('user_id',$u)->where('event','supplier_order.receipt')->whereRaw("CAST(details AS jsonb)->>'request_key' = ?",[$d['request_key']])->first();
+   if($old){$details=json_decode($old->details,true);abort_unless((int)$details['order_id']===$id && hash_equals($details['hash'],$hash),409);return redirect('/crm/shop/supplier-orders#order-'.$id);}
    if(DB::table('crm_shop_purchases')->where('supplier_order_id',$id)->where('supplier_receipt_key',$d['request_key'])->exists())return redirect('/crm/shop/supplier-orders#order-'.$id);
    abort_unless(DB::table('crm_shop_directories')->where('user_id',$u)->where('kind','point')->where('active',true)->where('id',$d['point_id'])->exists(),422);
    abort_unless($order->currency===$a->settings($r->user())['currency'],422,'Валюта заказа отличается от валюты учёта.');
@@ -76,7 +79,7 @@ final class SupplierOrdersController {
     if($qty){
      $catalogId=$v['catalog_id']??$catalogId;
      if($n->catalog_id && (int)$catalogId!==(int)$n->catalog_id)throw ValidationException::withMessages(['lines'=>'Нельзя изменить связанный товар.']);
-     if($catalogId){$c=DB::table('crm_catalog_items')->where('user_id',$u)->where('kind','product')->whereNull('archived_at')->where('id',$catalogId)->first();abort_unless($c,422);}
+     if($catalogId){$c=DB::table('crm_catalog_items')->where('user_id',$u)->where('kind','product')->whereNull('archived_at')->where('id',$catalogId)->first();abort_unless($c && $c->currency===$order->currency,422);}
      else {if(!isset($v['retail_price']))throw ValidationException::withMessages(['lines'=>'Для нового товара укажите розничную цену.']);$catalogId=DB::table('crm_catalog_items')->insertGetId(['user_id'=>$u,'name'=>$n->name,'kind'=>'product','unit'=>'шт.','price'=>$v['retail_price'],'currency'=>$order->currency,'created_at'=>now(),'updated_at'=>now()]);$c=DB::table('crm_catalog_items')->where('id',$catalogId)->first();}
      $price=$v['price']??$n->price;if($price===null)throw ValidationException::withMessages(['lines'=>'Укажите закупочную цену.']);
      $cost=intdiv($qty*(int)round($price*100)+500,1000);$total+=$cost;
@@ -96,6 +99,7 @@ final class SupplierOrdersController {
     $this->needs($u)->where('supplier_order_id',$id)->update(['supplier_id'=>$sid]);
    }
    foreach($updates as $key=>$values)$this->needs($u)->where('id',$key)->update($values);
+   DB::table('crm_audit_events')->insert(['user_id'=>$u,'event'=>'supplier_order.receipt','details'=>json_encode(['order_id'=>$id,'request_key'=>$d['request_key'],'hash'=>$hash]),'created_at'=>now()]);
    return redirect('/crm/shop/supplier-orders#order-'.$id);
   });
  }
