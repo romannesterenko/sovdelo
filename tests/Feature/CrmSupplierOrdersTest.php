@@ -25,8 +25,19 @@ class CrmSupplierOrdersTest extends TestCase {
   $this->postJson($base,array_replace($payload,['request_key'=>(string)Str::uuid()]))->assertUnprocessable();
   $this->putJson('/crm/shop/needs/'.$ids[0],['version'=>2,'name'=>'Changed','quantity'=>1,'status'=>'needed'])->assertUnprocessable();
   $this->get($base)->assertOk()->assertSee('450,00');
+  $payment=['request_key'=>(string)Str::uuid(),'kind'=>'expense','amount'=>450,'entry_date'=>now()->subDay()->toDateString()];
+  $this->post($base.'/'.$id.'/payment',$payment)->assertRedirect($base.'#order-'.$id);
+  $this->post($base.'/'.$id.'/payment',$payment)->assertRedirect($base.'#order-'.$id);
+  $this->assertDatabaseCount('crm_cash_entries',1);
+  $this->assertDatabaseHas('crm_cash_entries',['supplier_order_id'=>$id,'amount'=>450,'expense_category'=>'stock']);
+  $this->assertDatabaseCount('crm_shop_receipts',0);
+  $refund=array_replace($payment,['request_key'=>(string)Str::uuid(),'kind'=>'income','amount'=>50]);
+  $this->post($base.'/'.$id.'/payment',$refund)->assertRedirect($base.'#order-'.$id);
+  $this->postJson($base.'/'.$id.'/payment',array_replace($refund,['request_key'=>(string)Str::uuid(),'amount'=>401]))->assertUnprocessable();
+  $this->assertDatabaseCount('crm_cash_entries',2);
   $this->actingAs($b)->putJson('/crm/settings',['enabled'=>true,'shop_enabled'=>true])->assertOk();
   $this->get($base)->assertOk()->assertDontSee('Oil');
+  $this->postJson($base.'/'.$id.'/payment',array_replace($payment,['request_key'=>(string)Str::uuid()]))->assertNotFound();
   $this->postJson($base,array_replace($payload,['request_key'=>(string)Str::uuid()]))->assertUnprocessable();
   $this->assertDatabaseCount('crm_shop_supplier_orders',1);
  }

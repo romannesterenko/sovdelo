@@ -19,7 +19,9 @@ final class SupplierOrdersController {
   $points=DB::table('crm_shop_directories')->where('user_id',$u)->where('kind','point')->where('active',true)->orderBy('name')->get();
   $catalog=DB::table('crm_catalog_items')->where('user_id',$u)->where('kind','product')->whereNull('archived_at')->orderBy('name')->get(['id','name','unit']);
   $history=DB::table('crm_shop_purchases')->where('user_id',$u)->whereIn('supplier_order_id',$orders->pluck('id'))->orderByDesc('id')->get()->groupBy('supplier_order_id');
-  return response()->view('crm-shop-supplier-orders',compact('orders','items','available','suppliers','points','catalog','history'))->header('Cache-Control','private, no-store');
+  $payments=DB::table('crm_cash_entries')->where('user_id',$u)->whereIn('supplier_order_id',$orders->pluck('id'))->orderByDesc('id')->get()->groupBy('supplier_order_id');
+  $today=now($a->settings($r->user())['timezone'])->toDateString();
+  return response()->view('crm-shop-supplier-orders',compact('payments','today','orders','items','available','suppliers','points','catalog','history'))->header('Cache-Control','private, no-store');
  }
  public function store(Request $r,Access $a){
   $u=$this->owner($r,$a);$d=$r->validate(['request_key'=>'required|uuid','supplier_id'=>'nullable|integer','supplier_name'=>'nullable|string|max:240','external_number'=>'nullable|string|max:160','ordered_date'=>'required|date_format:Y-m-d','expected_date'=>'nullable|date_format:Y-m-d','delivery_cost'=>'nullable|numeric|decimal:0,2|min:0|max:9999999','notes'=>'nullable|string|max:4000','items'=>'required|array|min:1|max:200','items.*'=>'required|integer|distinct']);
@@ -36,6 +38,23 @@ final class SupplierOrdersController {
    $id=DB::table('crm_shop_supplier_orders')->insertGetId(['user_id'=>$u,'request_key'=>$d['request_key'],'supplier_id'=>$supplierId,'supplier_name'=>$name,'external_number'=>$d['external_number']??null,'currency'=>$items->first()->currency,'ordered_date'=>$d['ordered_date'],'expected_date'=>$d['expected_date']??null,'delivery_cost'=>$d['delivery_cost']??0,'notes'=>$d['notes']??null,'created_at'=>now(),'updated_at'=>now()]);
    foreach($items as $item){$this->needs($u)->where('id',$item->id)->update(['supplier_order_id'=>$id,'supplier_id'=>$supplierId??$item->supplier_id,'supplier_name'=>$name,'status'=>'ordered','ordered_at'=>$item->ordered_at??$d['ordered_date'].' 00:00:00','expected_date'=>$item->expected_date??($d['expected_date']??null),'version'=>$item->version+1,'updated_at'=>now()]);}
    return redirect('/crm/shop/supplier-orders');
+  });
+ }
+ public function payment(Request $r,Access $a,int $id){
+  $u=$this->owner($r,$a);
+  $d=$r->validate(['request_key'=>'required|uuid','kind'=>'required|in:expense,income','amount'=>'required|numeric|decimal:0,2|min:0.01|max:999999999.99','entry_date'=>'required|date_format:Y-m-d|before_or_equal:'.now($a->settings($r->user())['timezone'])->toDateString()]);
+  return DB::transaction(function()use($u,$id,$d){
+   User::query()->whereKey($u)->lockForUpdate()->firstOrFail();
+   $order=$this->orders($u)->where('id',$id)->first();abort_unless($order,404);
+   $q=DB::table('crm_cash_entries')->where('user_id',$u);
+   $existing=(clone $q)->where('request_key',$d['request_key'])->first();
+   if($existing){abort_unless((int)$existing->supplier_order_id===$id && $existing->kind===$d['kind'] && (int)round($existing->amount*100)===(int)round($d['amount']*100) && $existing->entry_date===$d['entry_date'],409);return redirect('/crm/shop/supplier-orders#order-'.$id);}
+   $entries=(clone $q)->where('supplier_order_id',$id)->where('status','actual');
+   $net=(int)round(((clone $entries)->where('kind','expense')->sum('amount')-(clone $entries)->where('kind','income')->sum('amount'))*100);
+   if($d['kind']==='income' && (int)round($d['amount']*100)>$net)throw ValidationException::withMessages(['amount'=>'Возврат превышает сумму перечисленных средств.']);
+   $cashId=DB::table('crm_cash_entries')->insertGetId($d+['user_id'=>$u,'supplier_order_id'=>$id,'title'=>($d['kind']==='expense'?'Оплата поставщику':'Возврат от поставщика').' · заказ #'.$id,'currency'=>$order->currency,'status'=>'actual','expense_category'=>$d['kind']==='expense'?'stock':null,'created_at'=>now(),'updated_at'=>now()]);
+   DB::table('crm_audit_events')->insert(['user_id'=>$u,'event'=>'supplier_order.payment','details'=>json_encode(['supplier_order_id'=>$id,'cash_entry_id'=>$cashId]),'created_at'=>now()]);
+   return redirect('/crm/shop/supplier-orders#order-'.$id);
   });
  }
  public function receive(Request $r,Access $a,int $id){
