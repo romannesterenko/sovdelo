@@ -22,7 +22,7 @@ final class SalesController {
   if(!empty($d['payment']))$base->where('payment',$d['payment']);
   if(!empty($d['q'])){$term='%'.mb_strtolower(trim($d['q'])).'%';$base->where(fn($q)=>$q->whereRaw('LOWER(number) LIKE ?',[$term])->orWhereExists(fn($sub)=>$sub->selectRaw('1')->from('crm_shop_sale_items')->whereColumn('sale_id','crm_shop_sales.id')->where(fn($x)=>$x->whereRaw('LOWER(name) LIKE ?',[$term])->orWhereRaw('LOWER(sku) LIKE ?',[$term]))));}
   $kindStats=DB::table('crm_shop_sale_items as i')->joinSub((clone $base)->whereNull('cancelled_at')->select('id','currency'),'s',fn($join)=>$join->on('s.id','=','i.sale_id'))->selectRaw('s.currency, i.kind, SUM(i.total) as revenue')->groupBy('s.currency','i.kind')->get()->groupBy('currency');
-  $stats=(clone $base)->whereNull('cancelled_at')->selectRaw('currency, payment, COUNT(*) as count, SUM(total) as revenue')->groupBy('currency','payment')->get()->groupBy('currency');
+  $stats=(clone $base)->whereNull('cancelled_at')->selectRaw('currency, payment, SUM(CASE WHEN return_of_id IS NULL THEN 1 ELSE 0 END) as count, SUM(total) as revenue')->groupBy('currency','payment')->get()->groupBy('currency');
   $rows=$base->orderByDesc('sale_date')->orderByDesc('id')->paginate(30)->withQueryString();
   return response()->view('crm-shop-sales',compact('rows','stats','kindStats','period','from','to','d'))->header('Cache-Control','private, no-store');
  }
@@ -44,15 +44,45 @@ final class SalesController {
    User::query()->whereKey($u)->lockForUpdate()->firstOrFail();
    $line=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$u)->where('i.id',$id)->whereNull('s.cancelled_at')->select('i.*','s.currency')->first();
    abort_unless($line,404);
+   abort_unless(!$line->return_of_item_id,422,'Укажите себестоимость в исходной продаже.');
    abort_unless($line->cost_snapshot===null,409,'Себестоимость уже заполнена. Обновите страницу.');
    $unit=round((float)$d['unit_cost'],6);$cost=round($unit*(float)$line->quantity,2);
    $changed=DB::table('crm_shop_sale_items')->where('id',$id)->whereNull('cost_snapshot')->update(['unit_cost_snapshot'=>$unit,'cost_snapshot'=>$cost]);
    abort_unless($changed===1,409);
+   $used=0;$allocated=0;foreach(DB::table('crm_shop_sale_items')->where('return_of_item_id',$id)->orderBy('id')->get() as $ret){$used+=(int)round(-$ret->quantity*1000);$next=(int)round($cost*100*$used/(int)round($line->quantity*1000));DB::table('crm_shop_sale_items')->where('id',$ret->id)->update(['unit_cost_snapshot'=>$unit,'cost_snapshot'=>-($next-$allocated)/100]);$allocated=$next;}
    DB::table('crm_audit_events')->insert(['user_id'=>$u,'event'=>'shop.sale.cost_filled','details'=>json_encode(['sale_id'=>$line->sale_id,'item_id'=>$id,'unit_cost'=>$unit,'cost'=>$cost,'currency'=>$line->currency,'reason'=>$d['reason']],JSON_THROW_ON_ERROR),'created_at'=>now()]);
   });
   return redirect('/crm/shop/sales/missing-costs?'.http_build_query(['period'=>$d['period']??'month','q'=>$d['q']??'']))->with('cost_notice','Себестоимость сохранена.');
  }
- public function cancel(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$d=$r->validate(['reason'=>'required|string|max:500']);DB::transaction(function()use($u,$id,$d,$r,$a){User::query()->whereKey($u)->lockForUpdate()->firstOrFail();$sale=$this->sales($u)->where('id',$id)->lockForUpdate()->first();abort_unless($sale,404);if($sale->cancelled_at)return;
+ public function returnItems(Request $r,Access $a,int $id){
+  $u=$this->owner($r,$a);
+  $d=$r->validate(['request_key'=>'required|uuid','reason'=>'required|string|max:500','confirmed'=>'required|accepted','refund_amount'=>'required|numeric|decimal:0,2|min:0','quantities'=>'required|array|max:100','quantities.*'=>'nullable|numeric|decimal:0,3|min:0|max:99999']);
+  $hash=hash('sha256',json_encode([$id,$d],JSON_THROW_ON_ERROR));
+  DB::transaction(function()use($u,$id,$d,$hash,$r,$a){
+   User::query()->whereKey($u)->lockForUpdate()->firstOrFail();
+   $sale=$this->sales($u)->where('id',$id)->lockForUpdate()->first();abort_unless($sale,404);
+   $old=$this->sales($u)->where('request_key',$d['request_key'])->first();if($old){abort_unless($old->return_of_id==$id&&hash_equals($old->request_hash,$hash),409);return;}
+   abort_unless(!$sale->cancelled_at&&!$sale->return_of_id&&!$sale->invoice_id&&in_array($sale->payment,['cash','card','transfer'],true),422,'Возврат доступен для полностью оплаченных продаж без счета.');
+   $lines=[];$total=0;
+   foreach($d['quantities'] as $itemId=>$quantity){
+    $q=(int)round((float)$quantity*1000);if(!$q)continue;
+    $item=DB::table('crm_shop_sale_items')->where('sale_id',$id)->where('id',$itemId)->first();abort_unless($item&&$item->kind==='product'&&$item->catalog_id,422,'Выберите товар, связанный с каталогом.');
+    $previous=DB::table('crm_shop_sale_items')->where('return_of_item_id',$item->id)->selectRaw('COALESCE(SUM(-quantity),0) as qty,COALESCE(SUM(-total),0) as total,COALESCE(SUM(-cost_snapshot),0) as cost')->first();
+    $original=(int)round($item->quantity*1000);$used=(int)round($previous->qty*1000);
+    if($q>$original-$used)throw ValidationException::withMessages(['quantities'=>'Количество превышает остаток для возврата.']);
+    $amount=(int)round((int)round($item->total*100)*($used+$q)/$original)-(int)round($previous->total*100);
+    $cost=$item->cost_snapshot===null?null:((int)round((int)round($item->cost_snapshot*100)*($used+$q)/$original)-(int)round($previous->cost*100));
+    $lines[]=['return_of_item_id'=>$item->id,'catalog_id'=>$item->catalog_id,'kind'=>'product','name'=>$item->name,'sku'=>$item->sku,'unit'=>$item->unit,'quantity'=>-$q/1000,'price'=>$item->price,'total'=>-$amount/100,'unit_cost_snapshot'=>$item->unit_cost_snapshot,'cost_snapshot'=>$cost===null?null:-$cost/100];$total+=$amount;
+   }
+   if(!$lines)throw ValidationException::withMessages(['quantities'=>'Укажите количество для возврата.']);
+   if((int)round($d['refund_amount']*100)!==$total)throw ValidationException::withMessages(['refund_amount'=>'Сумма возврата по выбранным позициям: '.self::money($total).'. Проверьте и подтвердите сумму.']);
+   $seq=(int)$this->sales($u)->max('sequence')+1;
+   $rid=DB::table('crm_shop_sales')->insertGetId(['user_id'=>$u,'return_of_id'=>$id,'sale_date'=>now($a->settings($r->user())['timezone'])->toDateString(),'point_id'=>$sale->point_id,'point_name'=>$sale->point_name,'sequence'=>$seq,'number'=>'RET-'.str_pad((string)$seq,6,'0',STR_PAD_LEFT),'request_key'=>$d['request_key'],'request_hash'=>$hash,'currency'=>$sale->currency,'payment'=>$sale->payment,'total'=>-$total/100,'created_at'=>now(),'updated_at'=>now()]);
+   foreach($lines as $line)DB::table('crm_shop_sale_items')->insert($line+['sale_id'=>$rid]);
+   DB::table('crm_audit_events')->insert(['user_id'=>$u,'event'=>'shop.sale.returned','details'=>json_encode(['sale_id'=>$id,'return_id'=>$rid,'reason'=>$d['reason'],'amount'=>$total/100],JSON_THROW_ON_ERROR),'created_at'=>now()]);
+  });return redirect('/crm/shop/sales/'.$id)->with('return_notice','Возврат зарегистрирован.');
+ }
+ public function cancel(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$d=$r->validate(['reason'=>'required|string|max:500']);DB::transaction(function()use($u,$id,$d,$r,$a){User::query()->whereKey($u)->lockForUpdate()->firstOrFail();$sale=$this->sales($u)->where('id',$id)->lockForUpdate()->first();abort_unless($sale,404);if($sale->cancelled_at)return;abort_if($sale->return_of_id||$this->sales($u)->where('return_of_id',$id)->exists(),422,'Продажа связана с возвратом; отмена недоступна.');
  if($sale->invoice_id){
   $today=now($a->settings($r->user())['timezone'])->toDateString();
   if($sale->sale_date!==$today)throw ValidationException::withMessages(['reason'=>'Продажи прошлых дней требуют оформления возврата, а не отмены.']);
@@ -81,7 +111,7 @@ final class SalesController {
   $balances=[];foreach((clone $catalog)->whereIn('id',$ids)->pluck('id') as $id)$balances[$id]=(float)($stock[$id]??0);
   return response()->json(['expected'=>$rows,'balances'=>(object)$balances])->header('Cache-Control','private, no-store');
  }
- public function show(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$sale=$this->sales($u)->where('id',$id)->first();abort_unless($sale,404);$items=DB::table('crm_shop_sale_items')->where('sale_id',$id)->orderBy('id')->get();return response()->view('crm-shop-sale-detail',['sale'=>$sale,'invoice'=>$sale->invoice_id?DB::table('crm_invoices')->where('user_id',$u)->where('id',$sale->invoice_id)->first():null,'invoicePaid'=>$sale->invoice_id?DB::table('crm_invoice_payments')->where('invoice_id',$sale->invoice_id)->sum('amount'):0,'items'=>$items,'timezone'=>$a->settings($r->user())['timezone']])->header('Cache-Control','private, no-store');}
+ public function show(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$sale=$this->sales($u)->where('id',$id)->first();abort_unless($sale,404);$items=DB::table('crm_shop_sale_items')->where('sale_id',$id)->orderBy('id')->get();return response()->view('crm-shop-sale-detail',['sale'=>$sale,'invoice'=>$sale->invoice_id?DB::table('crm_invoices')->where('user_id',$u)->where('id',$sale->invoice_id)->first():null,'invoicePaid'=>$sale->invoice_id?DB::table('crm_invoice_payments')->where('invoice_id',$sale->invoice_id)->sum('amount'):0,'items'=>$items,'returns'=>$this->sales($u)->where('return_of_id',$id)->get(),'returned'=>DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$u)->where('s.return_of_id',$id)->groupBy('i.return_of_item_id')->selectRaw('i.return_of_item_id,SUM(-i.quantity) as qty')->pluck('qty','i.return_of_item_id'),'timezone'=>$a->settings($r->user())['timezone']])->header('Cache-Control','private, no-store');}
  public function save(Request $r,Access $a){$u=$this->owner($r,$a);$d=$r->validate(['sale_date'=>'required|date_format:Y-m-d|after_or_equal:1900-01-01|before_or_equal:'.now($a->settings($r->user())['timezone'])->toDateString(),'request_key'=>'required|uuid','point_id'=>'required|integer','payment'=>'required|in:cash,card,transfer,debt,partial','client_id'=>'nullable|integer','client_name'=>'nullable|string|max:160','client_phone'=>'nullable|string|max:80','due_date'=>'nullable|date_format:Y-m-d','partial_method'=>'nullable|in:cash,card,transfer','received'=>'nullable|numeric|decimal:0,2|min:0|max:999999999999','items'=>'required|array|min:1|max:100','items.*.catalog_id'=>'nullable|integer','items.*.kind'=>'nullable|in:product,service','items.*.name'=>'nullable|string|max:240','items.*.remember'=>'nullable|boolean','items.*.update_price'=>'nullable|boolean','items.*.quantity'=>'required|numeric|decimal:0,3|min:0.001|max:99999','items.*.service_cost'=>'nullable|numeric|decimal:0,2|min:0|max:999999999','items.*.opening_qty'=>'nullable|numeric|decimal:0,3|min:0.001|max:999999','items.*.opening_cost'=>'nullable|numeric|decimal:0,4|min:0|max:9999999','items.*.price'=>'required|numeric|decimal:0,2|min:0|max:9999999']);$hash=hash('sha256',json_encode($d,JSON_THROW_ON_ERROR));return DB::transaction(function()use($r,$a,$u,$d,$hash){User::query()->whereKey($u)->lockForUpdate()->firstOrFail();$old=$this->sales($u)->where('request_key',$d['request_key'])->first();if($old){abort_unless(hash_equals($old->request_hash,$hash),409);return response()->json(['id'=>$old->id,'number'=>$old->number]);}$point=DB::table('crm_shop_directories')->where('user_id',$u)->where('kind','point')->where('active',true)->where('id',$d['point_id'])->first();abort_unless($point,422);$currency=$a->settings($r->user())['currency'];$total=0;$lines=[];foreach($d['items'] as $i=>$l){$c=null;if(!empty($l['catalog_id'])){$c=DB::table('crm_catalog_items')->where('user_id',$u)->whereIn('kind',['product','service'])->whereNull('archived_at')->where('currency',$currency)->where('id',$l['catalog_id'])->first();abort_unless($c,422);}$kind=$c->kind??($l['kind']??'product');$name=$c->name??trim($l['name']??'');if($name==='')throw ValidationException::withMessages(["items.$i.name"=>'Укажите название товара.']);$opening=isset($l['opening_qty'])||isset($l['opening_cost']);if($opening){
  if($c||$kind!=='product'||!($l['remember']??false)||!isset($l['opening_qty'],$l['opening_cost'])||$l['opening_qty']<$l['quantity']||$d['sale_date']!==now($a->settings($r->user())['timezone'])->toDateString())throw ValidationException::withMessages(["items.$i.opening_qty"=>'Начальный остаток и себестоимость обязательны для нового товара; остаток не меньше продажи, дата — сегодня.']);
  if(DB::table('crm_catalog_items')->where('user_id',$u)->where('kind','product')->whereRaw('LOWER(name) = ?',[mb_strtolower($name)])->exists())throw ValidationException::withMessages(["items.$i.name"=>'Товар уже существует. Выберите его из каталога.']);
