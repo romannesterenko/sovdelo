@@ -100,6 +100,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  $sales=\App\Http\Controllers\Crm\SalesController::class;
  Route::get('/shop/sales',[$sales,'index']);
  Route::get('/shop/sales/missing-costs',[$sales,'missingCosts']);
+ Route::post('/shop/sales/missing-costs/{id}/match',[$sales,'matchMissingCost'])->whereNumber('id');
  Route::post('/shop/sales/missing-costs/{id}',[$sales,'fillMissingCost'])->whereNumber('id');
  Route::get('/shop/sales/new',[$sales,'form']);
  Route::get('/shop/sales/search',[$sales,'search']);
