@@ -103,11 +103,12 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::post('/shop/sales/missing-costs/{id}',[$sales,'fillMissingCost'])->whereNumber('id');
  Route::get('/shop/sales/new',[$sales,'form']);
  Route::get('/shop/sales/search',[$sales,'search']);
+ Route::get('/shop/sales/replenishment',[$sales,'replenishment']);
  Route::get('/shop/sales/expected',[$sales,'expected']);
+ Route::post('/shop/sales/{id}/return',[$sales,'returnItems'])->whereNumber('id');
  Route::get('/shop/sales/{id}',[$sales,'show'])->whereNumber('id');
  Route::post('/shop/sales/recover',[$sales,'recover']);
  Route::post('/shop/sales',[$sales,'save']);
- Route::post('/shop/sales/{id}/return',[$sales,'returnItems'])->whereNumber('id');
  Route::post('/shop/sales/{id}/cancel',[$sales,'cancel'])->whereNumber('id');
  $purchases=\App\Http\Controllers\Crm\PurchasesController::class;
  Route::get('/shop/purchases',[$purchases,'index']);
