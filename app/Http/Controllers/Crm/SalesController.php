@@ -62,7 +62,7 @@ final class SalesController {
    User::query()->whereKey($u)->lockForUpdate()->firstOrFail();
    $sale=$this->sales($u)->where('id',$id)->lockForUpdate()->first();abort_unless($sale,404);
    $old=$this->sales($u)->where('request_key',$d['request_key'])->first();if($old){abort_unless($old->return_of_id==$id&&hash_equals($old->request_hash,$hash),409);return;}
-   abort_unless(!$sale->cancelled_at&&!$sale->return_of_id&&!$sale->invoice_id&&in_array($sale->payment,['cash','card','transfer'],true),422,'Возврат доступен для полностью оплаченных продаж без счета.');
+   abort_unless(!$sale->cancelled_at&&!$sale->return_of_id&&in_array($sale->payment,['cash','card','transfer','debt','partial'],true),422,'Возврат недоступен для этой операции.');
    $lines=[];$total=0;
    foreach($d['quantities'] as $itemId=>$quantity){
     $q=(int)round((float)$quantity*1000);if(!$q)continue;
@@ -75,11 +75,21 @@ final class SalesController {
     $lines[]=['return_of_item_id'=>$item->id,'catalog_id'=>$item->catalog_id,'kind'=>'product','name'=>$item->name,'sku'=>$item->sku,'unit'=>$item->unit,'quantity'=>-$q/1000,'price'=>$item->price,'total'=>-$amount/100,'unit_cost_snapshot'=>$item->unit_cost_snapshot,'cost_snapshot'=>$cost===null?null:-$cost/100];$total+=$amount;
    }
    if(!$lines)throw ValidationException::withMessages(['quantities'=>'Укажите количество для возврата.']);
-   if((int)round($d['refund_amount']*100)!==$total)throw ValidationException::withMessages(['refund_amount'=>'Сумма возврата по выбранным позициям: '.self::money($total).'. Проверьте и подтвердите сумму.']);
+   $invoice=null;$cashRefund=$total;$debtReduction=0;
+   if($sale->invoice_id){
+    $invoice=DB::table('crm_invoices')->where('user_id',$u)->where('id',$sale->invoice_id)->lockForUpdate()->first();
+    abort_unless($invoice&&!$invoice->cancelled_at&&$invoice->currency===$sale->currency,409);
+    $paid=(int)round(DB::table('crm_invoice_payments')->where('invoice_id',$invoice->id)->sum('amount')*100);
+    $before=(int)round($invoice->amount*100);$after=$before-$total;
+    if($after<0||$after<$paid)throw ValidationException::withMessages(['refund_amount'=>'Возврат превышает неоплаченный остаток. Возврат уже полученных денег по счету пока не поддерживается.']);
+    $cashRefund=0;$debtReduction=$total;
+   }else{abort_unless(in_array($sale->payment,['cash','card','transfer'],true),409);}
+   if((int)round($d['refund_amount']*100)!==$cashRefund)throw ValidationException::withMessages(['refund_amount'=>'Сумма возврата по выбранным позициям: '.self::money($cashRefund).'. Проверьте и подтвердите сумму.']);
    $seq=(int)$this->sales($u)->max('sequence')+1;
    $rid=DB::table('crm_shop_sales')->insertGetId(['user_id'=>$u,'return_of_id'=>$id,'sale_date'=>now($a->settings($r->user())['timezone'])->toDateString(),'point_id'=>$sale->point_id,'point_name'=>$sale->point_name,'sequence'=>$seq,'number'=>'RET-'.str_pad((string)$seq,6,'0',STR_PAD_LEFT),'request_key'=>$d['request_key'],'request_hash'=>$hash,'currency'=>$sale->currency,'payment'=>$sale->payment,'total'=>-$total/100,'created_at'=>now(),'updated_at'=>now()]);
    foreach($lines as $line)DB::table('crm_shop_sale_items')->insert($line+['sale_id'=>$rid]);
-   DB::table('crm_audit_events')->insert(['user_id'=>$u,'event'=>'shop.sale.returned','details'=>json_encode(['sale_id'=>$id,'return_id'=>$rid,'reason'=>$d['reason'],'amount'=>$total/100],JSON_THROW_ON_ERROR),'created_at'=>now()]);
+   if($invoice)DB::table('crm_invoices')->where('id',$invoice->id)->update(['amount'=>$after/100,'updated_at'=>now()]);
+   DB::table('crm_audit_events')->insert(['user_id'=>$u,'event'=>'shop.sale.returned','details'=>json_encode(['sale_id'=>$id,'return_id'=>$rid,'reason'=>$d['reason'],'amount'=>$total/100,'invoice_id'=>$invoice?->id,'debt_reduction'=>$debtReduction/100,'cash_refund'=>$cashRefund/100],JSON_THROW_ON_ERROR),'created_at'=>now()]);
   });return redirect('/crm/shop/sales/'.$id)->with('return_notice','Возврат зарегистрирован.');
  }
  public function cancel(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$d=$r->validate(['reason'=>'required|string|max:500']);DB::transaction(function()use($u,$id,$d,$r,$a){User::query()->whereKey($u)->lockForUpdate()->firstOrFail();$sale=$this->sales($u)->where('id',$id)->lockForUpdate()->first();abort_unless($sale,404);if($sale->cancelled_at)return;abort_if($sale->return_of_id||$this->sales($u)->where('return_of_id',$id)->exists(),422,'Продажа связана с возвратом; отмена недоступна.');

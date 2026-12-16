@@ -11,7 +11,7 @@
 @if(!$sale->cancelled_at && !$sale->return_of_id)
 <section class="shop-note"><h2>Возврат товаров</h2>
 @foreach($returns as $ret)<p><a href="/crm/shop/sales/{{ $ret->id }}">{{ $ret->number }}</a> · {{ $ret->sale_date }} · {{ number_format(-$ret->total,2,',',' ') }} {{ $ret->currency }}</p>@endforeach
-@if(!$sale->invoice_id && in_array($sale->payment,['cash','card','transfer'],true))
+@if(($invoice && !$invoice->cancelled_at) || (!$sale->invoice_id && in_array($sale->payment,['cash','card','transfer'],true)))
 <form method="post" action="/crm/shop/sales/{{ $sale->id }}/return">@csrf
 <input type="hidden" name="request_key" value="{{ old('request_key', (string) \Illuminate\Support\Str::uuid()) }}">
 @foreach($items as $i)
@@ -20,7 +20,7 @@
 <input type="number" name="quantities[{{ $i->id }}]" min="0" max="{{ $i->quantity-($returned[$i->id]??0) }}" step="0.001" value="{{ old('quantities.'.$i->id,0) }}"></label></p>
 @endif
 @endforeach
-<p><label>Фактически возвращено, {{ $sale->currency }} <input type="number" name="refund_amount" min="0" step="0.01" required value="{{ old('refund_amount') }}"></label></p><p><label>Причина <input name="reason" required maxlength="500"></label></p>
-<p><label><input type="checkbox" name="confirmed" value="1" required> Деньги возвращены по исходному способу оплаты, товар пригоден для продажи и возвращён в магазин.</label></p>
+@if($invoice)<p>Возврат уменьшает неоплаченный долг. Доступно: {{ number_format(max(0,$invoice->amount-$invoicePaid),2,',',' ') }} {{ $sale->currency }}. Возврат уже полученных денег пока недоступен.</p><input type="hidden" name="refund_amount" value="0">@else<p><label>Фактически возвращено, {{ $sale->currency }} <input type="number" name="refund_amount" min="0" step="0.01" required value="{{ old('refund_amount') }}"></label></p>@endif<p><label>Причина <input name="reason" required maxlength="500"></label></p>
+<p><label><input type="checkbox" name="confirmed" value="1" required> @if($invoice) Подтверждаю уменьшение долга без возврата денег; @else Деньги возвращены по исходному способу оплаты; @endif товар пригоден для продажи и возвращён в магазин.</label></p>
 <button type="submit">Зарегистрировать возврат</button></form>
-@else<p>Возврат по счету пока не поддерживается.</p>@endif</section>@endif</main></div></body></html>
+@else<p>Возврат недоступен для этой операции.</p>@endif</section>@endif</main></div></body></html>
