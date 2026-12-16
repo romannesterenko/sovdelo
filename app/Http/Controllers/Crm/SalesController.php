@@ -20,11 +20,22 @@ final class SalesController {
   if($period==='custom'){$from=$d['from']??null;$to=$d['to']??null;if(!$from||!$to||$from>$to)throw ValidationException::withMessages(['from'=>'Укажите корректный период.']);}
   $base=$this->sales($u);if($from)$base->where('sale_date','>=',$from);if($to)$base->where('sale_date','<=',$to);
   if(!empty($d['payment']))$base->where('payment',$d['payment']);
-  if(!empty($d['q'])){$term='%'.mb_strtolower(trim($d['q'])).'%';$base->where(fn($q)=>$q->whereRaw('LOWER(number) LIKE ?',[$term])->orWhereExists(fn($sub)=>$sub->selectRaw('1')->from('crm_shop_sale_items')->whereColumn('sale_id','crm_shop_sales.id')->where(fn($x)=>$x->whereRaw('LOWER(name) LIKE ?',[$term])->orWhereRaw('LOWER(sku) LIKE ?',[$term]))));}
+  if(!empty($d['q'])){
+   $term='%'.mb_strtolower(trim($d['q'])).'%';
+   $base->where(function($q)use($term,$u){
+    $q->whereRaw('LOWER(number) LIKE ?',[$term])->orWhereExists(function($sub)use($term,$u){
+     $sub->selectRaw('1')->from('crm_shop_sale_items as i')->whereColumn('i.sale_id','crm_shop_sales.id')->where(function($x)use($term,$u){
+      $x->whereRaw('LOWER(i.name) LIKE ?',[$term])->orWhereRaw('LOWER(i.sku) LIKE ?',[$term])->orWhereIn('i.catalog_id',DB::table('crm_catalog_items')->where('user_id',$u)->whereRaw('LOWER(barcode) LIKE ?',[$term])->select('id'))->orWhereIn('i.catalog_id',DB::table('crm_catalog_barcodes')->where('user_id',$u)->whereRaw('LOWER(barcode) LIKE ?',[$term])->select('item_id'));
+     });
+    })->orWhereIn('invoice_id',DB::table('crm_invoices as inv')->join('crm_clients as c','c.id','=','inv.client_id')->where('inv.user_id',$u)->where('c.user_id',$u)->where(fn($x)=>$x->whereRaw('LOWER(c.name) LIKE ?',[$term])->orWhereRaw('LOWER(c.phone) LIKE ?',[$term]))->select('inv.id'));
+   });
+  }
   $kindStats=DB::table('crm_shop_sale_items as i')->joinSub((clone $base)->whereNull('cancelled_at')->select('id','currency'),'s',fn($join)=>$join->on('s.id','=','i.sale_id'))->selectRaw('s.currency, i.kind, SUM(i.total) as revenue')->groupBy('s.currency','i.kind')->get()->groupBy('currency');
   $stats=(clone $base)->whereNull('cancelled_at')->selectRaw('currency, payment, SUM(CASE WHEN return_of_id IS NULL THEN 1 ELSE 0 END) as count, SUM(total) as revenue')->groupBy('currency','payment')->get()->groupBy('currency');
   $rows=$base->orderByDesc('sale_date')->orderByDesc('id')->paginate(30)->withQueryString();
-  return response()->view('crm-shop-sales',compact('rows','stats','kindStats','period','from','to','d'))->header('Cache-Control','private, no-store');
+  $contents=DB::table('crm_shop_sale_items')->whereIn('sale_id',$rows->pluck('id'))->orderBy('id')->get()->groupBy('sale_id');
+  $clients=DB::table('crm_invoices as inv')->join('crm_clients as c','c.id','=','inv.client_id')->where('inv.user_id',$u)->where('c.user_id',$u)->whereIn('inv.id',$rows->pluck('invoice_id')->filter())->pluck('c.name','inv.id');
+  return response()->view('crm-shop-sales',compact('rows','stats','kindStats','period','from','to','d','contents','clients'))->header('Cache-Control','private, no-store');
  }
  public function missingCosts(Request $r,Access $a){
   $u=$this->owner($r,$a);$today=now($a->settings($r->user())['timezone']);

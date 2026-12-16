@@ -19,8 +19,9 @@ final class ShopController {
   $kindStats=DB::table('crm_shop_sale_items as i')->joinSub((clone $base)->whereNull('cancelled_at')->select('id','currency'),'s',fn($join)=>$join->on('s.id','=','i.sale_id'))->selectRaw('s.currency, i.kind, SUM(i.total) as revenue')->groupBy('s.currency','i.kind')->get()->groupBy('currency');
   $stats=(clone $base)->selectRaw('currency, payment, SUM(CASE WHEN return_of_id IS NULL THEN 1 ELSE 0 END) as count, SUM(total) as revenue')->groupBy('currency','payment')->get()->groupBy('currency');
   $recent=(clone $base)->orderByDesc('id')->limit(5)->get();
+  $contents=DB::table('crm_shop_sale_items')->whereIn('sale_id',$recent->pluck('id'))->orderBy('id')->get()->groupBy('sale_id');
   $hasPoint=DB::table('crm_shop_directories')->where('user_id',$uid)->where('kind','point')->where('active',true)->exists();
-  return response()->view('crm-shop',compact('today','stats','kindStats','recent','hasPoint'))->header('Cache-Control','private, no-store');
+  return response()->view('crm-shop',compact('today','stats','kindStats','recent','hasPoint','contents'))->header('Cache-Control','private, no-store');
  }
  public function settings(Request $request, Access $access) {
   $uid=$this->owner($request,$access);
