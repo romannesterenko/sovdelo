@@ -46,7 +46,7 @@ final class SalesController {
   $totals=(clone $base)->selectRaw('s.currency, COUNT(*) as missing_count, SUM(i.total) as revenue')->groupBy('s.currency')->get();
   $groups=(clone $base)->selectRaw('i.catalog_id,i.name,i.sku,i.kind,i.unit,s.currency,COUNT(*) as lines,SUM(i.quantity) as quantity,SUM(i.total) as revenue')->groupBy('i.catalog_id','i.name','i.sku','i.kind','i.unit','s.currency')->orderByDesc('revenue')->limit(100)->get();
   $rows=$base->select('i.*','s.number','s.sale_date','s.currency','s.point_id')->orderByDesc('s.sale_date')->orderByDesc('i.id')->paginate(50)->withQueryString();
-  $matchCatalog=DB::table('crm_catalog_items')->where('user_id',$u)->where('kind','product')->whereNull('archived_at')->orderBy('name')->get(['id','name','sku','unit','currency']);
+  $matchCatalog=DB::table('crm_catalog_items')->where('user_id',$u)->where('kind','product')->whereNull('archived_at')->orderBy('name')->get(['id','name','sku','barcode','unit','currency']);
   $matchBalances=DB::query()->fromSub((new StockController())->totals($u),'b')->whereIn('point_id',$rows->pluck('point_id')->unique())->get()->groupBy('point_id');
   return response()->view('crm-shop-missing-costs',compact('rows','totals','period','d','groups','matchCatalog','matchBalances'))->header('Cache-Control','private, no-store');
  }
@@ -57,16 +57,19 @@ final class SalesController {
    User::query()->whereKey($u)->lockForUpdate()->firstOrFail();
    $line=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$u)->whereNull('s.cancelled_at')->where('i.id',$id)->select('i.*','s.currency','s.point_id')->first();
    abort_unless($line,404);
-   abort_unless($line->kind==='product'&&!$line->return_of_item_id&&$line->catalog_id===null&&$line->cost_snapshot===null&&$line->quantity>0,409,'Позиция уже обработана или требует отдельного объединения.');
+   abort_unless($line->kind==='product'&&!$line->return_of_item_id&&$line->cost_snapshot===null&&$line->quantity>0,409,'Позиция уже обработана или требует отдельного объединения.');
    $target=DB::table('crm_catalog_items')->where('user_id',$u)->where('id',$d['catalog_id'])->where('kind','product')->whereNull('archived_at')->first();
    abort_unless($target&&$target->currency===$line->currency&&$target->unit===$line->unit,422,'Проверьте валюту и единицу измерения товара.');
+   abort_if((int)$line->catalog_id===(int)$target->id,422,'Для текущего товара используйте обычное заполнение себестоимости.');
+   $sourceBalance=$line->catalog_id ? (float)(DB::query()->fromSub((new StockController())->totals($u),'b')->where('catalog_id',$line->catalog_id)->where('point_id',$line->point_id)->value('balance')??0) : null;
    abort_if(DB::table('crm_shop_sale_items')->where('return_of_item_id',$id)->exists(),422,'Позиции с возвратами требуют отдельной проверки.');
-   abort_if(DB::table('crm_shop_stock_counts')->where('user_id',$u)->where('catalog_id',$target->id)->where('point_id',$line->point_id)->exists(),422,'По товару были инвентаризации. Требуется отдельная сверка остатка.');
+   abort_if(DB::table('crm_shop_stock_counts')->where('user_id',$u)->whereIn('catalog_id',array_filter([$target->id,$line->catalog_id]))->where('point_id',$line->point_id)->exists(),422,'По исходному или выбранному товару были инвентаризации. Требуется отдельная сверка остатка.');
+   abort_if(DB::table('crm_shop_stock_valuations')->where('user_id',$u)->whereIn('catalog_id',array_filter([$target->id,$line->catalog_id]))->where('point_id',$line->point_id)->exists(),422,'По товару была оценка запасов. Требуется отдельная сверка.');
    $balance=(float)(DB::query()->fromSub((new StockController())->totals($u),'b')->where('catalog_id',$target->id)->where('point_id',$line->point_id)->value('balance')??0);
    abort_if($balance<(float)$line->quantity,422,'Недостаточно остатка для сопоставления.');
    $unit=round((float)$d['unit_cost'],6);$cost=round($unit*(float)$line->quantity,2);
    DB::table('crm_shop_sale_items')->where('id',$id)->update(['catalog_id'=>$target->id,'unit_cost_snapshot'=>$unit,'cost_snapshot'=>$cost]);
-   DB::table('crm_audit_events')->insert(['user_id'=>$u,'event'=>'shop.sale.catalog_matched','details'=>json_encode(['item_id'=>$id,'catalog_id'=>$target->id,'old_name'=>$line->name,'balance_before'=>$balance,'balance_after'=>$balance-(float)$line->quantity,'cost'=>$cost,'reason'=>$d['reason']],JSON_THROW_ON_ERROR),'created_at'=>now()]);
+   DB::table('crm_audit_events')->insert(['user_id'=>$u,'event'=>'shop.sale.catalog_matched','details'=>json_encode(['item_id'=>$id,'catalog_id'=>$target->id,'old_name'=>$line->name,'old_catalog_id'=>$line->catalog_id,'source_balance_before'=>$sourceBalance,'source_balance_after'=>$sourceBalance===null?null:$sourceBalance+(float)$line->quantity,'balance_before'=>$balance,'balance_after'=>$balance-(float)$line->quantity,'cost'=>$cost,'reason'=>$d['reason']],JSON_THROW_ON_ERROR),'created_at'=>now()]);
   });
   return redirect('/crm/shop/sales/missing-costs?'.http_build_query(['period'=>$d['period']??'month','q'=>$d['q']??'']))->with('cost_notice','Продажа сопоставлена, остаток и себестоимость обновлены.');
  }
