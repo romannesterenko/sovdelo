@@ -46,9 +46,31 @@ final class SalesController {
   $totals=(clone $base)->selectRaw('s.currency, COUNT(*) as missing_count, SUM(i.total) as revenue')->groupBy('s.currency')->get();
   $groups=(clone $base)->selectRaw('i.catalog_id,i.name,i.sku,i.kind,i.unit,s.currency,COUNT(*) as lines,SUM(i.quantity) as quantity,SUM(i.total) as revenue')->groupBy('i.catalog_id','i.name','i.sku','i.kind','i.unit','s.currency')->orderByDesc('revenue')->limit(100)->get();
   $rows=$base->select('i.*','s.number','s.sale_date','s.currency','s.point_id')->orderByDesc('s.sale_date')->orderByDesc('i.id')->paginate(50)->withQueryString();
-  $matchCatalog=DB::table('crm_catalog_items')->where('user_id',$u)->where('kind','product')->whereNull('archived_at')->orderBy('name')->get(['id','name','sku','barcode','unit','currency']);
-  $matchBalances=DB::query()->fromSub((new StockController())->totals($u),'b')->whereIn('point_id',$rows->pluck('point_id')->unique())->get()->groupBy('point_id');
-  return response()->view('crm-shop-missing-costs',compact('rows','totals','period','d','groups','matchCatalog','matchBalances'))->header('Cache-Control','private, no-store');
+  $matchBalances=DB::query()->fromSub((new StockController())->totals($u),'b')->whereIn('point_id',$rows->pluck('point_id')->unique())->whereIn('catalog_id',$rows->pluck('catalog_id')->filter()->unique())->get()->groupBy('point_id');
+  return response()->view('crm-shop-missing-costs',compact('rows','totals','period','d','groups','matchBalances'))->header('Cache-Control','private, no-store');
+ }
+ public function matchCandidates(Request $r,Access $a,int $id){
+  $u=$this->owner($r,$a);
+  $d=$r->validate(['q'=>'required|string|max:120']);
+  $term=mb_strtolower(trim($d['q']));
+  $line=DB::table('crm_shop_sale_items as i')->join('crm_shop_sales as s','s.id','=','i.sale_id')->where('s.user_id',$u)->whereNull('s.cancelled_at')->where('i.id',$id)->select('i.*','s.currency','s.point_id')->first();
+  abort_unless($line,404);
+  abort_unless($line->kind==='product'&&!$line->return_of_item_id&&$line->cost_snapshot===null&&$line->quantity>0,409);
+  $base=DB::table('crm_catalog_items')->where('user_id',$u)->where('kind','product')->whereNull('archived_at')->where('currency',$line->currency)->where('unit',$line->unit);
+  if($line->catalog_id)$base->where('id','!=',$line->catalog_id);
+  foreach(preg_split('/\s+/u',$term,-1,PREG_SPLIT_NO_EMPTY) as $word){
+   $pattern='%'.str_replace(['!','%','_'],['!!','!%','!_'],$word).'%';
+   $base->where(fn($q)=>$q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'",[$pattern])->orWhereRaw("LOWER(sku) LIKE ? ESCAPE '!'",[$pattern])->orWhereRaw("LOWER(barcode) LIKE ? ESCAPE '!'",[$pattern])->orWhereIn('id',DB::table('crm_catalog_barcodes')->where('user_id',$u)->whereRaw("LOWER(barcode) LIKE ? ESCAPE '!'",[$pattern])->select('item_id')));
+  }
+  $items=$base->orderByRaw('CASE WHEN LOWER(barcode) = ? OR LOWER(sku) = ? OR LOWER(name) = ? OR EXISTS (SELECT 1 FROM crm_catalog_barcodes cb WHERE cb.user_id = ? AND cb.item_id = crm_catalog_items.id AND LOWER(cb.barcode) = ?) THEN 0 ELSE 1 END',[$term,$term,$term,$u,$term])->orderBy('name')->orderBy('id')->limit(26)->get(['id','name','sku','barcode','unit']);
+  $more=$items->count()>25;$items=$items->take(25);
+  $balances=DB::query()->fromSub((new StockController())->totals($u),'b')->where('point_id',$line->point_id)->whereIn('catalog_id',$items->pluck('id'))->pluck('balance','catalog_id');
+  foreach($items as $item){
+   $item->balance=(float)($balances[$item->id]??0);
+   $item->after=round($item->balance-(float)$line->quantity,3);
+   $item->available=$item->after>=0;
+  }
+  return response()->json(['items'=>$items->values(),'more'=>$more])->header('Cache-Control','private, no-store');
  }
  public function matchMissingCost(Request $r,Access $a,int $id){
   $u=$this->owner($r,$a);
