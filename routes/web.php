@@ -131,6 +131,7 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAccountSession::class])->p
  Route::delete('/marketplaces/{id}',[\App\Http\Controllers\Crm\MarketplaceController::class,'destroy'])->whereNumber('id');
  Route::post('/marketplaces/items/{id}/movement',[\App\Http\Controllers\Crm\MarketplaceController::class,'movement'])->whereNumber('id');
  Route::post('/marketplaces/{id}/payment',[\App\Http\Controllers\Crm\MarketplaceController::class,'payment'])->whereNumber('id');
+ Route::post('/marketplaces/{id}/supplier-payment',[\App\Http\Controllers\Crm\MarketplaceController::class,'supplierPayment'])->whereNumber('id');
  Route::post('/marketplaces/token',[\App\Http\Controllers\Crm\MarketplaceTokenController::class,'issue'])->middleware('throttle:6,1');
  Route::delete('/marketplaces/token',[\App\Http\Controllers\Crm\MarketplaceTokenController::class,'revoke']);
  Route::get('/preferences', [\App\Http\Controllers\Crm\SettingsController::class,'page']);

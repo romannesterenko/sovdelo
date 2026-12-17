@@ -2,10 +2,10 @@
 namespace App\Services\Crm;
 use Illuminate\Support\Facades\DB;
 final class MarketplaceFinance {
- public static function payments(int $uid,string $start,string $end,string $timezone) {
+ public static function payments(int $uid,string $start,string $end,string $timezone,array $kinds=['customer_payment']) {
   $from=\Carbon\CarbonImmutable::parse($start,$timezone)->startOfDay()->utc();
   $until=\Carbon\CarbonImmutable::parse($end,$timezone)->addDay()->startOfDay()->utc();
-  return DB::table('crm_marketplace_order_payments as p')->join('crm_marketplace_orders as o','o.id','=','p.order_id')->where('o.user_id',$uid)->where('p.kind','customer_payment')->where('p.paid_at','>=',$from)->where('p.paid_at','<',$until);
+  return DB::table('crm_marketplace_order_payments as p')->join('crm_marketplace_orders as o','o.id','=','p.order_id')->where('o.user_id',$uid)->whereIn('p.kind',$kinds)->where('p.paid_at','>=',$from)->where('p.paid_at','<',$until);
  }
  public static function summary(int $uid,string $start,string $end,string $timezone) {
   $cost=DB::table('crm_marketplace_order_items')->groupBy('order_id')->selectRaw('order_id, SUM(actual_unit_price * quantity) AS cost, SUM(CASE WHEN actual_unit_price IS NULL OR cancelled_quantity > 0 THEN 1 ELSE 0 END) AS uncertain, SUM(quantity-issued_quantity) AS remaining');

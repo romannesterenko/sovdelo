@@ -44,10 +44,24 @@ $lines=$positions->get($order->id,collect()); $paid=(float)$payments->get($order
 @endforeach</section><section class="mp-payment"><h2>Принять оплату</h2><form method="post" action="/crm/marketplaces/{{ $order->id }}/payment">
 @csrf
 <input type="hidden" name="request_key" value="{{ \Illuminate\Support\Str::uuid() }}"><label>Сумма, ₽<input type="number" name="amount" min="0.01" max="10000000" step="0.01" required value="{{ $debt>0?number_format($debt,2,'.',''):'' }}"></label><label>Способ оплаты<select name="method"><option value="cash">Наличные</option><option value="card">Карта</option><option value="transfer">Перевод</option></select></label><button class="mp-btn primary">Записать оплату</button></form><h2>История платежей</h2>@forelse($history->get($order->id,collect()) as $payment)<div class="mp-history"><strong>{{ $fmt($payment->amount) }}</strong><small>{{ ['cash'=>'Наличные','card'=>'Карта','transfer'=>'Перевод'][$payment->method] ?? $payment->method }} · {{ \Illuminate\Support\Carbon::parse($payment->paid_at)->timezone($settings['timezone'])->format('d.m.Y H:i') }}</small></div>@empty<p>Оплат пока нет.</p>@endforelse</section></div>
-<details class="mp-settings"><summary class="mp-debt">Удалить ошибочный заказ</summary><form method="post" action="/crm/marketplaces/{{ $order->id }}" onsubmit="return confirm('Удалить выбранный заказ и его платежи из CRM? Это действие необратимо.')">
+@php($vendorPayments=$supplierHistory->get($order->id,collect()))
+<section class="mp-payment"><h2>Фактическая оплата выкупа</h2>
+<p>Оплачено: {{ $fmt($vendorPayments->where('kind','supplier_payment')->sum('amount')) }} · Возвращено: {{ $fmt($vendorPayments->where('kind','supplier_refund')->sum('amount')) }}</p>
+<p>Указывайте только реальные операции. Если платёж уже внесён вручную в «Финансы», не записывайте его повторно. Расчётная цена товара не является оплатой.</p>
+<form method="post" action="/crm/marketplaces/{{ $order->id }}/supplier-payment">@csrf
+<input type="hidden" name="request_key" value="{{ \Illuminate\Support\Str::uuid() }}">
+<label>Операция<select name="kind"><option value="supplier_payment">Оплатил выкуп</option><option value="supplier_refund">Получил возврат денег</option></select></label>
+<label>Сумма, {{ $order->currency }}<input type="number" name="amount" min="0.01" max="10000000" step="0.01" required></label>
+<label>Дата платежа<input type="date" name="paid_date" required max="{{ now($settings['timezone'])->toDateString() }}" value="{{ now($settings['timezone'])->toDateString() }}"></label>
+<label>Способ оплаты<select name="method"><option value="card">Карта</option><option value="transfer">Перевод</option><option value="cash">Наличные</option></select></label>
+<label>Основание<input name="notes" required maxlength="500" placeholder="Чек, выписка, возврат или номер операции"></label>
+<label><input name="confirmed" type="checkbox" value="1" required> Подтверждаю фактическое движение денег</label><button class="mp-btn primary">Записать</button></form>
+@foreach($vendorPayments as $payment)<div class="mp-history"><strong>{{ $payment->kind==='supplier_payment'?'−':'+' }}{{ $fmt($payment->amount) }}</strong><small>{{ \Illuminate\Support\Carbon::parse($payment->paid_at,'UTC')->timezone($settings['timezone'])->format('d.m.Y') }} · {{ $payment->notes }}</small></div>@endforeach
+</section>
+@if($history->get($order->id,collect())->isEmpty() && $vendorPayments->isEmpty())<details class="mp-settings"><summary class="mp-debt">Удалить ошибочный заказ</summary><form method="post" action="/crm/marketplaces/{{ $order->id }}" onsubmit="return confirm('Удалить выбранный неоплаченный заказ из CRM? Это действие необратимо.')">
 @csrf
 @method('DELETE')
-<p>Только для ошибочных записей. Не отменяет покупку на маркетплейсе и не возвращает деньги.</p><label><input type="checkbox" name="confirm" value="1" required> Подтверждаю удаление заказа MP-{{ str_pad($order->id,6,'0',STR_PAD_LEFT) }} и его платежей ({{ $fmt($paid) }})</label><button class="mp-btn mp-debt" type="submit">Удалить заказ</button></form></details>
+<p>Только для ошибочных записей. Не отменяет покупку на маркетплейсе и не возвращает деньги.</p><label><input type="checkbox" name="confirm" value="1" required> Подтверждаю удаление заказа MP-{{ str_pad($order->id,6,'0',STR_PAD_LEFT) }}</label><button class="mp-btn mp-debt" type="submit">Удалить заказ</button></form></details>@else<p>Заказ с зарегистрированными платежами нельзя удалить.</p>@endif
 </div></details>
 @empty <article>Заказы не найдены. Новые заказы поступают из расширения.</article> @endforelse
 <nav class="mp-search">@if($rows->previousPageUrl())<a class="mp-btn" href="{{ $rows->previousPageUrl() }}">Назад</a>@endif <small>{{ $rows->currentPage() }} / {{ $rows->lastPage() }}</small> @if($rows->nextPageUrl())<a class="mp-btn" href="{{ $rows->nextPageUrl() }}">Далее</a>@endif</nav>

@@ -4,7 +4,9 @@
 @include('crm-navigation')
 <main class="crm-live-dashboard"><div class="heading"><div><h1>Главная</h1><p>Обзор бизнеса и ключевые показатели</p></div><form method="get" action="/crm" class="client-filters"><label>Воронка <select name="pipeline">@foreach($pipelines as $p)<option value="{{ $p->id }}" @selected($p->id==$pipeline?->id)>{{ $p->name }}</option>@endforeach</select></label><button class="client-action" @disabled(!$pipeline)>Показать</button></form></div>
 <section class="crm-finance-summary" aria-label="Финансы"><div class="crm-finance-summary-head"><h2>Финансы бизнеса · {{ $financePeriod }}</h2><a class="quick-link" href="/crm/finance?period={{ $financePeriod }}">Открыть финансы</a></div>
-@forelse($finance as $f)<div class="crm-finance-summary-grid">@foreach([['Поступления',$f->income],['Расходы',$f->expense],['Денежный результат',$f->net],['Прогноз месяца',$f->forecast]] as [$label,$value])<div><small>{{ $label }}</small><strong>{{ number_format($value,2,',',' ') }} {{ $f->currency }}</strong></div>@endforeach</div>@empty<p>Нет денежных операций за текущий месяц.</p>@endforelse
+@forelse($finance as $f)<div class="crm-finance-summary-grid">@foreach([['Зарегистрированные поступления',$f->income],['Зарегистрированные расходы',$f->expense],['Денежный результат',$f->net],['Прогноз месяца',$f->forecast]] as [$label,$value])<div><small>{{ $label }}</small><strong>{{ number_format($value,2,',',' ') }} {{ $f->currency }}</strong></div>@endforeach</div>@empty<p>Нет денежных операций за текущий месяц.</p>@endforelse
+@include('crm-cash-sources')
+<p><a href="/crm/finance?period={{ $financePeriod }}#cash">Все денежные операции и их источники</a></p>
 @include('crm-marketplace-finance')
 @foreach($financeDebts as $d)<div class="crm-finance-summary-grid crm-finance-debts"><div><small>К получению · все счета</small><strong>{{ number_format($d->outstanding,2,',',' ') }} {{ $d->currency }}</strong></div><div><small>Просрочено</small><strong>{{ number_format($d->overdue,2,',',' ') }} {{ $d->currency }}</strong></div></div>@endforeach
 <h3>Продажи товаров и услуг</h3>
@@ -20,7 +22,7 @@
 @empty
 <p>Нет продаж магазина за текущий месяц.</p>
 @endforelse
-<p>Продажи показаны отдельно: не суммируются с денежными операциями, пока не настроена сверка источников.</p>
+<p>Выручка показана по дате продажи. В денежный итог входят фактически зарегистрированные прямые продажи, возвраты и оплаты по счетам — без повторного сложения выручки.</p>
 <h3>Запланированные расходы месяца</h3>
 @forelse($plannedExpenses as $entry)
 <div class="crm-budget-row"><span>{{ $entry->entry_date }} · {{ $entry->title }}</span><strong>{{ number_format($entry->amount,2,',',' ') }} {{ $entry->currency }}</strong></div>
@@ -28,7 +30,7 @@
 <p>Нет запланированных расходов.</p>
 @endforelse
 <p><a class="quick-link" href="/crm/finance?period={{ $financePeriod }}#cash">Добавить доход или расход</a></p>
-<p>Прогноз = фактический денежный результат + неподтверждённые планы текущего месяца. Не остаток на счёте и не бухгалтерская прибыль.</p></section>
+<p>Прогноз = зарегистрированный денежный результат + неподтверждённые планы текущего месяца. Не остаток на счёте и не бухгалтерская прибыль. Незарегистрированные платежи не включены.</p></section>
 <div class="dashboard"><div class="primary"><section class="metrics" aria-label="Показатели">
 @foreach([['users','Клиенты',$clientCount,'/crm/clients','Активные клиенты'],['deal','Активные сделки',$activeCount,'/crm/deals','Все воронки'],['check','Связанные задачи',$taskCount,'/crm/clients','Уникальные активные задачи']] as [$icon,$label,$count,$url,$hint])
 <article class="metric"><a class="metric-link" href="{{ $url }}"><div class="metric-icon"><svg><use href="#i-{{ $icon }}"/></svg></div><div><h2>{{ $label }}</h2><strong>{{ $count }}</strong><small>{{ $hint }}</small></div></a></article>@endforeach

@@ -36,7 +36,8 @@ final class MarketplaceController {
   $ids=$rows->pluck('id');
   $positions=DB::table('crm_marketplace_order_items')->whereIn('order_id',$ids)->orderBy('id')->get()->groupBy('order_id');
   $payments=DB::table('crm_marketplace_order_payments')->whereIn('order_id',$ids)->where('kind','customer_payment')->selectRaw('order_id, SUM(amount) as paid')->groupBy('order_id')->pluck('paid','order_id');
-  return response()->view('crm-marketplaces',['settings'=>$settings,'orderCount'=>$orders->count(),'counts'=>$counts,'rows'=>$rows,'positions'=>$positions,'payments'=>$payments,'q'=>$q,'summary'=>$summary,'filter'=>$filter,'movementHistory'=>DB::table('crm_marketplace_item_events')->whereIn('item_id',$positions->flatten()->pluck('id'))->whereIn('kind',['arrived','received','issued'])->orderByDesc('id')->get()->groupBy('item_id'),'history'=>DB::table('crm_marketplace_order_payments')->whereIn('order_id',$ids)->where('kind','customer_payment')->orderByDesc('id')->get()->groupBy('order_id')])->header('Cache-Control','private, no-store');
+  $supplierHistory=DB::table('crm_marketplace_order_payments')->whereIn('order_id',$ids)->whereIn('kind',['supplier_payment','supplier_refund'])->orderByDesc('paid_at')->orderByDesc('id')->get()->groupBy('order_id');
+  return response()->view('crm-marketplaces',['settings'=>$settings,'orderCount'=>$orders->count(),'counts'=>$counts,'rows'=>$rows,'positions'=>$positions,'payments'=>$payments,'supplierHistory'=>$supplierHistory,'q'=>$q,'summary'=>$summary,'filter'=>$filter,'movementHistory'=>DB::table('crm_marketplace_item_events')->whereIn('item_id',$positions->flatten()->pluck('id'))->whereIn('kind',['arrived','received','issued'])->orderByDesc('id')->get()->groupBy('item_id'),'history'=>DB::table('crm_marketplace_order_payments')->whereIn('order_id',$ids)->where('kind','customer_payment')->orderByDesc('id')->get()->groupBy('order_id')])->header('Cache-Control','private, no-store');
  }
  public function destroy(Request $request, Access $access, int $id) {
   $u=$request->user(); abort_unless($access->enabled($u)&&$access->settings($u)['marketplace_enabled'],404);
@@ -45,12 +46,12 @@ final class MarketplaceController {
    DB::table('users')->where('id',$u->id)->lockForUpdate()->first();
    $order=DB::table('crm_marketplace_orders')->where('user_id',$u->id)->where('id',$id)->lockForUpdate()->first();
    abort_unless($order,404);
-   if ($order->deal_id || DB::table('crm_marketplace_order_items')->where('order_id',$id)->where(function($q){$q->where('arrived_quantity','>',0)->orWhere('received_quantity','>',0)->orWhere('issued_quantity','>',0)->orWhere('cancelled_quantity','>',0);})->exists()) return false;
+   if ($order->deal_id || DB::table('crm_marketplace_order_payments')->where('order_id',$id)->exists() || DB::table('crm_marketplace_order_items')->where('order_id',$id)->where(function($q){$q->where('arrived_quantity','>',0)->orWhere('received_quantity','>',0)->orWhere('issued_quantity','>',0)->orWhere('cancelled_quantity','>',0);})->exists()) return false;
    DB::table('crm_audit_events')->insert(['user_id'=>$u->id,'event'=>'marketplace.deleted','details'=>json_encode(['order_id'=>$id,'client_id'=>$order->client_id,'agreed_total'=>$order->agreed_total,'payments'=>DB::table('crm_marketplace_order_payments')->where('order_id',$id)->get()],JSON_THROW_ON_ERROR),'created_at'=>now()]);
    DB::table('crm_marketplace_orders')->where('id',$id)->delete();
    return true;
   });
-  return redirect('/crm/marketplaces')->with($removed?'mp_success':'mp_error',$removed?'Заказ удалён.':'Удаление запрещено: есть связанная сделка или движение товара.');
+  return redirect('/crm/marketplaces')->with($removed?'mp_success':'mp_error',$removed?'Заказ удалён.':'Удаление запрещено: есть платежи, связанная сделка или движение товара.');
  }
  public function movement(Request $request, Access $access, int $id) {
   $u=$request->user(); abort_unless($access->enabled($u)&&$access->settings($u)['marketplace_enabled'],404);
@@ -92,4 +93,30 @@ final class MarketplaceController {
   });
   return redirect('/crm/marketplaces?order='.$id.'#order-'.$id)->with('mp_open_order',$id)->with('mp_success','Оплата сохранена.');
  }
+ public function supplierPayment(Request $request, Access $access, int $id) {
+  $u=$request->user();$settings=$access->settings($u);
+  abort_unless($access->enabled($u)&&$settings['marketplace_enabled'],404);
+  $tz=$settings['timezone'];$today=now($tz)->toDateString();
+  $d=$request->validate(['kind'=>'required|in:supplier_payment,supplier_refund','amount'=>'required|numeric|decimal:0,2|min:0.01|max:10000000','method'=>'required|in:cash,card,transfer','paid_date'=>'required|date_format:Y-m-d|before_or_equal:'.$today,'request_key'=>'required|uuid','notes'=>'required|string|max:500','confirmed'=>'required|accepted']);
+  $at=\Carbon\CarbonImmutable::parse($d['paid_date'],$tz)->startOfDay()->utc();
+  DB::transaction(function()use($u,$id,$d,$at){
+   $order=DB::table('crm_marketplace_orders')->where('user_id',$u->id)->where('id',$id)->lockForUpdate()->first();abort_unless($order,404);
+   $q=DB::table('crm_marketplace_order_payments')->where('order_id',$id);
+   $old=(clone $q)->where('request_key',$d['request_key'])->first();
+   if($old){
+    abort_unless($old->kind===$d['kind'] && (int)round($old->amount*100)===(int)round($d['amount']*100) && $old->method===$d['method'] && $old->notes===$d['notes'] && \Carbon\CarbonImmutable::parse($old->paid_at,'UTC')->equalTo($at),409);
+    return;
+   }
+   if($d['kind']==='supplier_refund'){
+    $net=fn($query)=>(int)round((clone $query)->where('kind','supplier_payment')->sum('amount')*100)-(int)round((clone $query)->where('kind','supplier_refund')->sum('amount')*100);
+    $amount=(int)round($d['amount']*100);
+    // A refund cannot exceed recorded payments, including at the date of the refund.
+    if($amount>min($net($q),$net((clone $q)->where('paid_at','<=',$at))))throw \Illuminate\Validation\ValidationException::withMessages(['amount'=>'Возврат превышает зарегистрированные оплаты выкупа на указанную дату.']);
+   }
+   $paymentId=(clone $q)->insertGetId(['order_id'=>$id,'kind'=>$d['kind'],'amount'=>$d['amount'],'method'=>$d['method'],'request_key'=>$d['request_key'],'paid_at'=>$at,'notes'=>$d['notes'],'created_at'=>now(),'updated_at'=>now()]);
+   DB::table('crm_audit_events')->insert(['user_id'=>$u->id,'event'=>'marketplace.supplier_payment','details'=>json_encode(['order_id'=>$id,'payment_id'=>$paymentId,'kind'=>$d['kind'],'amount'=>$d['amount'],'paid_date'=>$d['paid_date'],'currency'=>$order->currency],JSON_THROW_ON_ERROR),'created_at'=>now()]);
+  });
+  return redirect('/crm/marketplaces?order='.$id.'#order-'.$id)->with('mp_success','Фактическое движение денег записано.')->with('mp_open_order',$id);
+ }
+
 }

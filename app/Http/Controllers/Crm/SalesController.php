@@ -151,9 +151,19 @@ final class SalesController {
   });return redirect('/crm/shop/sales/'.$id)->with('return_notice','Возврат зарегистрирован.');
  }
  public function cancel(Request $r,Access $a,int $id){$u=$this->owner($r,$a);$d=$r->validate(['reason'=>'required|string|max:500']);DB::transaction(function()use($u,$id,$d,$r,$a){User::query()->whereKey($u)->lockForUpdate()->firstOrFail();$sale=$this->sales($u)->where('id',$id)->lockForUpdate()->first();abort_unless($sale,404);if($sale->cancelled_at)return;abort_if($sale->return_of_id||$this->sales($u)->where('return_of_id',$id)->exists(),422,'Продажа связана с возвратом; отмена недоступна.');
+ $today=now($a->settings($r->user())['timezone'])->toDateString();
+ if($sale->sale_date!==$today)throw ValidationException::withMessages(['reason'=>'Продажи прошлых дней требуют оформления возврата, а не отмены.']);
+ $cashRefundDate=null;$cashVoidConfirmed=false;
+ if(!$sale->invoice_id && in_array($sale->payment,['cash','card','transfer'],true) && (float)$sale->total>0){
+  $r->validate(['cash_resolution'=>'required|in:refund,void']);
+  if($r->input('cash_resolution')==='refund'){
+   $r->validate(['refund_amount'=>'required|numeric|decimal:0,2']);
+   if((int)round($sale->total*100)!==(int)round($r->input('refund_amount')*100))throw ValidationException::withMessages(['refund_amount'=>'Проверьте фактическую сумму возврата.']);
+   $cashRefundDate=$today;
+  }else{$cashVoidConfirmed=true;}
+  DB::table('crm_audit_events')->insert(['user_id'=>$u,'event'=>$cashVoidConfirmed?'shop.sale.cash_void_confirmed':'shop.sale.cash_refund_confirmed','details'=>json_encode(['sale_id'=>$id,'amount'=>$sale->total,'currency'=>$sale->currency,'reason'=>$d['reason']],JSON_THROW_ON_ERROR),'created_at'=>now()]);
+ }
  if($sale->invoice_id){
-  $today=now($a->settings($r->user())['timezone'])->toDateString();
-  if($sale->sale_date!==$today)throw ValidationException::withMessages(['reason'=>'Продажи прошлых дней требуют оформления возврата, а не отмены.']);
   $invoice=DB::table('crm_invoices')->where('user_id',$u)->where('id',$sale->invoice_id)->lockForUpdate()->first();abort_unless($invoice&&!$invoice->cancelled_at,409);
   $paid=DB::table('crm_invoice_payments')->where('invoice_id',$invoice->id)->sum('amount');
   if($paid>0){
@@ -163,7 +173,7 @@ final class SalesController {
   }
   DB::table('crm_invoices')->where('id',$invoice->id)->update(['cancelled_at'=>now(),'updated_at'=>now()]);
   DB::table('crm_audit_events')->insert(['user_id'=>$u,'event'=>'shop.sale.cancelled','details'=>json_encode(['sale_id'=>$id,'invoice_id'=>$invoice->id,'refund'=>$paid,'reason'=>$d['reason']]),'created_at'=>now()]);
- }if(!$sale->cancelled_at)$this->sales($u)->where('id',$id)->update(['cancelled_at'=>now(),'cancel_reason'=>$d['reason'],'updated_at'=>now()]);});return redirect('/crm/shop/sales/'.$id);}
+ }if(!$sale->cancelled_at)$this->sales($u)->where('id',$id)->update(['cancelled_at'=>now(),'cancel_reason'=>$d['reason'],'cash_refund_date'=>$cashRefundDate,'cash_void_confirmed'=>$cashVoidConfirmed,'updated_at'=>now()]);});return redirect('/crm/shop/sales/'.$id);}
  public function form(Request $r,Access $a){$u=$this->owner($r,$a);$currency=$a->settings($r->user())['currency'];$points=DB::table('crm_shop_directories')->where('user_id',$u)->where('kind','point')->where('active',true)->orderBy('name')->get(['id','name']);return response()->view('crm-shop-sale',['clientDebts'=>\App\Services\Crm\DebtRegistry::balances($u)->whereNotNull('client_id')->groupBy('client_id'),'clients'=>DB::table('crm_clients')->where('user_id',$u)->whereNull('archived_at')->orderBy('name')->get(['id','name','phone']),'points'=>$points,'currency'=>$currency,'today'=>now($a->settings($r->user())['timezone'])->toDateString()])->header('Cache-Control','private, no-store');}
  public function search(Request $r,Access $a){$u=$this->owner($r,$a);$d=$r->validate(['q'=>'required|string|max:120']);$term=mb_strtolower(trim($d['q']));$currency=$a->settings($r->user())['currency'];$base=DB::table('crm_catalog_items')->where('user_id',$u)->whereIn('kind',['product','service'])->whereNull('archived_at')->where('currency',$currency);$exact=(clone $base)->where(fn($q)=>$q->where('barcode',$term)->orWhereIn('id',DB::table('crm_catalog_barcodes')->where('user_id',$u)->where('barcode',$term)->select('item_id')))->get(['id','name','sku','unit','price','kind','barcode']);if($exact->isNotEmpty()){foreach($exact as $item)$item->barcode=$term;return response()->json($exact)->header('Cache-Control','private, no-store');}$rows=$base->where(fn($q)=>$q->whereRaw('LOWER(name) LIKE ?', ['%'.$term.'%'])->orWhereRaw('LOWER(sku) LIKE ?', ['%'.$term.'%']))->orderByRaw('CASE WHEN LOWER(sku) = ? THEN 0 ELSE 1 END',[$term])->orderBy('name')->limit(30)->get(['id','name','sku','unit','price','kind','barcode']);return response()->json($rows)->header('Cache-Control','private, no-store');}
  public function replenishment(Request $r,Access $a){
